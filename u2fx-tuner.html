@@ -1,0 +1,370 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script type="application/json" id="nfsu2-widget">
+{
+  "manifestVersion": 1,
+  "id": "u2fx.tuner",
+  "name": "U2FX Tuner",
+  "version": "0.24.0",
+  "layer": "dock",
+  "feeds": ["car"],
+  "rateHz": 1,
+  "capabilities": ["interactive"],
+  "games": ["ug2"]
+}
+</script>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; }
+  body {
+    font: 12px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #e8eaf0;
+  }
+  #panel {
+    background: rgba(14, 16, 22, 0.92);
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    min-height: 100vh;
+    padding: 10px 10px 40px;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  h1 { font-size: 14px; margin: 0; letter-spacing: 0.04em; }
+  #status { font-size: 11px; color: #8a93a6; }
+  #status.ok { color: #6fd3a0; }
+  #status.bad { color: #ff8a7a; }
+  .row-btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  button {
+    font: inherit; color: inherit; cursor: pointer;
+    background: #232837; border: 1px solid #343b50; border-radius: 4px; padding: 4px 8px;
+  }
+  button:hover { background: #2d3446; }
+  details { border-top: 1px solid rgba(255, 255, 255, 0.07); padding: 4px 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 4px 0; color: #cfd6e6; }
+  .ctl { display: grid; grid-template-columns: 1fr 56px; gap: 2px 6px; align-items: center; margin: 5px 0; }
+  .ctl label { color: #aeb6c8; grid-column: 1 / -1; display: flex; justify-content: space-between; }
+  .ctl .changed { color: #ffd479; }
+  input[type=range] { width: 100%; accent-color: #5aa9ff; grid-column: 1; }
+  input[type=number] {
+    width: 56px; font: inherit; color: inherit; background: #1a1e29;
+    border: 1px solid #343b50; border-radius: 3px; padding: 1px 3px;
+  }
+  select { font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; width: 100%; }
+  .chk { display: flex; align-items: center; gap: 6px; margin: 5px 0; color: #aeb6c8; }
+  .hint { color: #7d8597; font-size: 11px; margin: 4px 0; }
+  .patch { display: flex; align-items: center; gap: 6px; margin: 4px 0; color: #aeb6c8; }
+  .patch small { color: #6f778a; }
+</style>
+</head>
+<body>
+<div id="panel" data-widget-interactive>
+  <header>
+    <h1>U2FX TUNER</h1>
+    <span id="status">connecting…</span>
+  </header>
+  <div id="carline" class="hint">car: waiting for car info…</div>
+  <div class="row-btns">
+    <button id="wash">Wash car</button>
+    <button id="export" title="Prints the current values to the browser console as a block you can paste into the script">Export</button>
+    <button id="reset">Reset all</button>
+  </div>
+  <div id="groups"></div>
+  <details>
+    <summary>Shader patches (need reload)</summary>
+    <div id="patches" class="hint">waiting for userscript…</div>
+    <div class="row-btns"><button id="reload">Reload page</button></div>
+  </details>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const W = window.nfsu2Widget;
+
+  // [key, label, min, max, step] | [key, label, 'bool'] | [key, label, 'select', [[value, text], ...]]
+  const GROUPS = [
+    ['Reflections', [
+      ['reflGain', 'Reflection brightness', 0, 8, 0.05],
+      ['cubeGain', 'Cubemap amount', 0, 2, 0.01],
+      ['stockRefl', 'Original 2004 reflection', 0, 1, 0.01],
+      ['horizon', 'Ground in downward reflections', 0, 1, 0.01],
+    ]],
+    ['Screen-space reflections', [
+      ['enabled', 'SSR on', 'bool'],
+      ['strength', 'Confidence boost', 0, 3, 0.05],
+      ['gain', 'SSR brightness vs cubemap', 0, 3, 0.05],
+      ['lod', 'Blur (mip)', 0, 4, 0.05],
+      ['jitter', 'Ray noise', 0, 1, 0.01],
+      ['steps', 'Ray steps', 4, 48, 1],
+      ['maxDist', 'Ray length (m)', 5, 80, 1],
+      ['thickness', 'Depth thickness (m)', 0.05, 2, 0.05],
+      ['startOffset', 'Start offset (m)', 0, 1, 0.01],
+      ['maxCamDist', 'Max car distance (m)', 10, 150, 1],
+      ['cap', 'Brightness clamp', 1, 20, 0.5],
+    ]],
+    ['Taillights (saved per car)', [
+      ['lampMode', 'Emitters', 'select', [[1, 'Placed bulbs (incandescent)'], [0, 'Emitter grid']]],
+      ['lampFx', 'Depth effect strength', 0, 2, 0.05],
+      ['tailLevel', 'Parking light brightness', 0, 2, 0.05],
+      ['brakeLevel', 'Brake light brightness', 0, 3, 0.05],
+      ['lampDepth', 'Emitter depth behind lens (m)', 0, 0.12, 0.001],
+      ['lampCell', 'Grid spacing (m, grid mode)', 0.005, 0.15, 0.001],
+      ['lampStructure', 'Emitter visibility', 0, 1, 0.01],
+      ['lampAim', 'Rearward aim (falloff at angle)', 0.1, 8, 0.1],
+      ['lampHeat', 'Hot core colour shift', 0, 1.5, 0.05],
+      ['lensRefl', 'Lens reflections', 0, 3, 0.05],
+      ['lensF0', 'Lens face-on reflectivity', 0, 0.3, 0.005],
+      ['lensHL', 'Lens light highlights', 0, 3, 0.05],
+      ['lensBlur', 'Lens reflection blur', 0, 4, 0.05],
+    ]],
+    ['Bulbs (saved per car · Debug: bulb outlines)', [
+      ['bulbCount', 'Bulbs per side', 1, 10, 1],
+      ['bulbScope', 'Apply bulbs to', 'select', [[0, 'My car only'], [1, 'All cars']]],
+      ['bulbGlow', 'Glow around filament', 0, 3, 0.05],
+      ['grooves', 'Lens grooves', 'select', [[1, 'Vertical (shimmer moving left/right)'], [2, 'Horizontal (shimmer moving up/down)'], [0, 'Off']]],
+      ['grooveProfile', 'Groove profile', 'select', [[0, 'Cylindrical flutes (smooth)'], [1, 'Prism facets (stepped)']]],
+      ['groovePeriod', 'Groove width (m)', 0.001, 0.03, 0.0005],
+      ['grooveStrength', 'Groove bend strength', 0, 1.5, 0.01],
+      ...Array.from({ length: 10 }, (_, i) => [
+        [`bulb${i}y`, `Bulb ${i + 1}: across (m from centre)`, 0, 1.1, 0.005],
+        [`bulb${i}z`, `Bulb ${i + 1}: height (m)`, -0.6, 1.6, 0.005],
+        [`bulb${i}r`, `Bulb ${i + 1}: size (m)`, 0.005, 0.15, 0.001],
+        [`bulb${i}i`, `Bulb ${i + 1}: brightness`, 0, 3, 0.05],
+      ]).flat(),
+    ]],
+    ['Position-aware cubemap', [
+      ['parallax', 'Correction strength', 0, 1, 0.01],
+      ['proxyRadius', 'Distance to surroundings (m)', 3, 150, 1],
+      ['groundDrop', 'Ground below capture point (m)', 0, 3, 0.05],
+      ['proxyCenter', 'Captured at', 'select', [[0, 'Your car'], [1, 'Camera']]],
+    ]],
+    ['Reflection history', [
+      ['history', 'History on', 'bool'],
+      ['histMemory', 'Linger after SSR loses it (s)', 0, 2, 0.05],
+      ['histBlend', 'New-frame weight (lower = smoother)', 0.05, 1, 0.01],
+      ['histTol', 'Match tolerance (m)', 0.005, 0.2, 0.005],
+    ]],
+    ['Light scatter', [
+      ['scatter', 'Halo on SSR', 0, 3, 0.05],
+      ['cubeScatter', 'Halo on cubemap', 0, 3, 0.05],
+      ['scatterThresh', 'Brightness threshold', 0, 3, 0.05],
+      ['scatterLod', 'Halo width', 0.5, 5, 0.1],
+    ]],
+    ['Highlights from lights', [
+      ['highlights', 'Strength', 0, 5, 0.05],
+      ['hlShine', 'Sharpness', 40, 2000, 10],
+      ['hlLamps', 'Streetlamps', 'bool'],
+      ['hlBeams', 'Headlight beams', 'bool'],
+    ]],
+    ['Ground bounce', [
+      ['bounce', 'Strength', 0, 4, 0.05],
+      ['bounceLod', 'Blur', 1, 7, 0.1],
+      ['bounceReach', 'Extra ring radius (m)', 0, 2, 0.05],
+    ]],
+    ['Base-coat under-layer', [
+      ['under', 'Strength', 0, 4, 0.05],
+      ['underShift', 'Depth shift', 0, 1, 0.01],
+      ['underLod', 'Blur', 0, 6, 0.1],
+      ['underDist', 'Sample distance (m)', 2, 40, 0.5],
+    ]],
+    ['Panel waves & orange peel', [
+      ['wave', 'Panel waviness', 0, 0.1, 0.001],
+      ['waveFreq', 'Waves per metre', 0.1, 5, 0.05],
+      ['peel', 'Orange peel', 0, 0.03, 0.0005],
+      ['peelFreq', 'Peel bumps per metre', 10, 200, 1],
+      ['peelBlur', 'Peel blur when too fine to see', 0, 400, 5],
+      ['peelFade', 'Peel visible distance', 0.2, 4, 0.05],
+      ['shineWarp', 'Custom Shine ripple', 0, 3, 0.05],
+      ['flakeGain', 'Metallic flake sparkle', 0, 3, 0.05],
+      ['flakeDist', 'Flake visible distance', 0.2, 5, 0.05],
+    ]],
+    ['Dust & grime', [
+      ['dirt', 'Amount', 0, 1, 0.01],
+      ['dirtBuild', 'Minutes to build up (0 = now)', 0, 120, 1],
+      ['dirtHeight', 'Dirt line height (m)', -1.5, 1.5, 0.01],
+      ['dirtScale', 'Splotch scale', 0.5, 10, 0.1],
+      ['dirtRear', 'Extra at rear', 0, 3, 0.05],
+    ]],
+    ['Rain on the car', [
+      ['dropGain', 'Bead brightness', 0, 10, 0.1],
+      ['dropDist', 'Visible distance', 0.5, 5, 0.1],
+      ['dropWetMin', 'Beads when dry', 0, 1, 0.01],
+    ]],
+    ['Debug', [
+      ['debug', 'View', 'select', [
+        [0, 'Off'], [1, 'SSR hit / miss'], [2, 'Patched shader (magenta)'], [3, 'Depth check'],
+        [4, 'Dirt mask'], [5, 'Under-layer ×4'], [6, 'Under-layer source'], [7, 'Highlights only'], [8, 'Bounce only'], [9, 'History use'], [10, 'Cubemap correction status'], [11, 'Taillight structure'], [12, 'Bulb outlines (over lights)'],
+      ]],
+    ]],
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const statusEl = $('status');
+  const ctls = {};          // key -> { set(v), labelEl }
+  let state = null;
+  let connected = false;
+
+  // ---- messaging to the userscript in the game page ----
+  function send(msg) {
+    const m = { __u2fx: msg.type, ...msg };
+    delete m.type;
+    try { window.parent.postMessage(m, '*'); } catch (e) { /* ignore */ }
+    try { if (window.top !== window.parent) window.top.postMessage(m, '*'); } catch (e) { /* ignore */ }
+  }
+  let pending = {};
+  let flushTimer = 0;
+  function queueSet(key, value) {
+    pending[key] = value;
+    if (state) state.ssr[key] = value;
+    markChanged(key);
+    if (key === 'bulbCount') updateBulbVis();
+    if (!flushTimer) flushTimer = setTimeout(() => { send({ type: 'set', values: pending }); pending = {}; flushTimer = 0; }, 40);
+  }
+
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (!m || m.__u2fx !== 'state') return;
+    state = m;
+    connected = true;
+    statusEl.textContent = 'u2fx v' + m.version + (m.live ? ' · SSR live' : ' · waiting for SSR inputs');
+    statusEl.className = 'ok';
+    for (const [k, c] of Object.entries(ctls)) if (k in m.ssr) { c.set(m.ssr[k]); markChanged(k); }
+    renderPatches();
+    updateBulbVis();
+    const cl = $('carline');
+    if (m.car) cl.textContent = `car: ${m.car.name} · lamp profile ${m.car.isNew ? 'new (copied from last car)' : 'loaded'} · ${m.car.profiles} saved`;
+  });
+
+  // Report the car we're driving (the headless Car Watcher widget does this too when the tuner is closed)
+  let lastCar = null;
+  function reportCar(model, name) {
+    if (model == null) return;
+    if (lastCar && lastCar.model === model && (!name || lastCar.name === name)) return;
+    lastCar = { model, name: name || (lastCar?.model === model ? lastCar.name : null) };
+    send({ type: 'car', model, name: lastCar.name });
+  }
+  W?.on?.('car-info', (i) => reportCar(i?.carModel, typeof i?.name === 'string' ? i.name : null));
+  W?.on?.('car-change', (c) => reportCar(c?.carModel, null));
+
+  // Handshake: retry until the userscript answers
+  let tries = 0;
+  (function hello() {
+    if (connected) return;
+    send({ type: 'hello' });
+    if (++tries === 3) { statusEl.textContent = 'no reply from userscript'; statusEl.className = 'bad'; }
+    setTimeout(hello, 1500);
+  })();
+  setInterval(() => { if (connected) send({ type: 'hello' }); }, 5000);  // refresh "SSR live" status
+
+  // ---- build controls ----
+  const fmt = (v, step) => {
+    const d = step >= 1 ? 0 : Math.min(4, Math.max(0, -Math.floor(Math.log10(step))));
+    return Number(v).toFixed(d);
+  };
+  function updateBulbVis() {
+    const n = Math.round(state?.ssr?.bulbCount ?? 10);
+    document.querySelectorAll('[data-bulb]').forEach((el) => { el.style.display = Number(el.dataset.bulb) < n ? '' : 'none'; });
+  }
+  function markChanged(key) {
+    const c = ctls[key];
+    if (!c || !state?.defaults) return;
+    c.labelEl.classList.toggle('changed', state.ssr[key] !== state.defaults[key]);
+  }
+  const groupsEl = $('groups');
+  GROUPS.forEach(([title, items], gi) => {
+    const det = document.createElement('details');
+    if (gi === 0) det.open = true;
+    const sum = document.createElement('summary');
+    sum.textContent = title;
+    det.appendChild(sum);
+    for (const [key, label, a, b, c] of items) {
+      if (a === 'bool') {
+        const wrap = document.createElement('label');
+        wrap.className = 'chk';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        const span = document.createElement('span');
+        span.textContent = label;
+        wrap.append(cb, span);
+        cb.addEventListener('change', () => { queueSet(key, cb.checked ? 1 : 0); W?.releaseFocus?.(); });
+        ctls[key] = { set: (v) => { cb.checked = v > 0.5; }, labelEl: span };
+        det.appendChild(wrap);
+      } else if (a === 'select') {
+        const wrap = document.createElement('div');
+        wrap.className = 'ctl';
+        const lab = document.createElement('label');
+        lab.textContent = label;
+        const sel = document.createElement('select');
+        sel.style.gridColumn = '1 / -1';
+        for (const [v, t] of b) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+        sel.addEventListener('change', () => { queueSet(key, Number(sel.value)); W?.releaseFocus?.(); });
+        wrap.append(lab, sel);
+        ctls[key] = { set: (v) => { sel.value = String(v); }, labelEl: lab };
+        det.appendChild(wrap);
+      } else {
+        const [min, max, step] = [a, b, c];
+        const wrap = document.createElement('div');
+        wrap.className = 'ctl';
+        const lab = document.createElement('label');
+        lab.textContent = label;
+        lab.title = key;
+        const rng = document.createElement('input');
+        rng.type = 'range'; rng.min = min; rng.max = max; rng.step = step;
+        const num = document.createElement('input');
+        num.type = 'number'; num.step = step;
+        const apply = (v, from) => {
+          v = Number(v);
+          if (!Number.isFinite(v)) return;
+          if (from !== rng) rng.value = Math.min(max, Math.max(min, v));
+          if (from !== num) num.value = fmt(v, step);
+          queueSet(key, v);
+        };
+        rng.addEventListener('input', () => apply(rng.value, rng));
+        rng.addEventListener('change', () => W?.releaseFocus?.());
+        num.addEventListener('change', () => { apply(num.value, num); W?.releaseFocus?.(); });  // typed values may exceed slider range
+        wrap.append(lab, rng, num);
+        const bm = /^bulb(\d)[yzri]$/.exec(key);
+        if (bm) {
+          wrap.dataset.bulb = bm[1];
+          const hue = `hsl(${Number(bm[1]) * 36}, 100%, 62%)`;      // same colour as the bulb's debug outline
+          lab.style.borderLeft = `3px solid ${hue}`;
+          lab.style.paddingLeft = '5px';
+          if (key.endsWith('y')) { wrap.style.marginTop = '10px'; lab.style.color = hue; }
+        }
+        ctls[key] = { set: (v) => { rng.value = Math.min(max, Math.max(min, v)); num.value = fmt(v, step); }, labelEl: lab };
+        det.appendChild(wrap);
+      }
+    }
+    groupsEl.appendChild(det);
+  });
+
+  function renderPatches() {
+    const el = $('patches');
+    if (!state?.patches) return;
+    el.textContent = '';
+    for (const p of state.patches) {
+      const row = document.createElement('label');
+      row.className = 'patch';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = p.on;
+      cb.addEventListener('change', () => { send({ type: 'toggle', id: p.id }); W?.releaseFocus?.(); });
+      const t = document.createElement('span');
+      t.textContent = p.id + ' ';
+      const d = document.createElement('small');
+      d.textContent = p.desc;
+      t.appendChild(d);
+      row.append(cb, t);
+      el.appendChild(row);
+    }
+  }
+
+  $('wash').addEventListener('click', () => { send({ type: 'wash' }); W?.releaseFocus?.(); });
+  $('export').addEventListener('click', () => { send({ type: 'export' }); W?.releaseFocus?.(); });
+  $('reset').addEventListener('click', () => { send({ type: 'reset' }); W?.releaseFocus?.(); });
+  $('reload').addEventListener('click', () => send({ type: 'reload' }));
+})();
+</script>
+</body>
+</html>

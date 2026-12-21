@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script type="application/json" id="nfsu2-widget">
+{
+  "manifestVersion": 1,
+  "id": "u2fx.carwatch",
+  "name": "U2FX Car Watcher",
+  "version": "0.24.0",
+  "layer": "headless",
+  "feeds": ["car"],
+  "rateHz": 1,
+  "capabilities": [],
+  "games": ["ug2"]
+}
+</script>
+</head>
+<body>
+<script>
+// Tells the u2fx userscript which car you're driving, so it can switch per-car lamp profiles.
+// No UI. Re-announces every few seconds so a reloaded userscript picks the car up again.
+(() => {
+  'use strict';
+  const W = window.nfsu2Widget;
+  let cur = null;
+  function send() {
+    if (!cur) return;
+    const m = { __u2fx: 'car', model: cur.model, name: cur.name };
+    try { window.parent.postMessage(m, '*'); } catch (e) { /* ignore */ }
+    try { if (window.top !== window.parent) window.top.postMessage(m, '*'); } catch (e) { /* ignore */ }
+  }
+  function update(model, name) {
+    if (model == null) return;
+    const changed = !cur || cur.model !== model || (name && cur.name !== name);
+    cur = { model, name: name || (cur && cur.model === model ? cur.name : String(model)) };
+    if (changed) send();
+  }
+  W?.on?.('car-info', (i) => update(i?.carModel, typeof i?.name === 'string' ? i.name : null));
+  W?.on?.('car-change', (c) => update(c?.carModel, null));
+  setInterval(send, 4000);
+})();
+</script>
+</body>
+</html>
