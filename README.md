@@ -8,3 +8,9 @@ To run this, install the tampermonkey plugin, add the U2fs.js to tamper monkey, 
 I DO NOT KNOW IF THIS WILL EVENTUALLY GET YOU BANNED. I SURE HOPE IT DOESN'T AS I LIKE PLAYING THIS GAME. This is just meant to make me happy with the enhanced graphics but more enhanced. 
 
 The folks updating NFSU2.xyz are doing excellent work adding more features nearly daily and this will probably break.. often.
+
+
+
+Example over at https://youtu.be/SVqAOA2JbhE
+
+<img width="2658" height="1602" alt="nfsu2-2026-12-21_011651" src="https://github.com/user-attachments/assets/271b2c77-4325-4d1f-a834-2f33a16ba8f5" />
