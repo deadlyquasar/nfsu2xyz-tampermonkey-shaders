@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.25
+// @version      0.26
 // @description  Label-matched WGSL patches for car paint, glass, rain-on-glass and wet roads. Also dumps shaders.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
@@ -1089,10 +1089,10 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       id: 'cube-blur',
       label: 'vis cube ibl mrt6',
       desc: 'Narrower cubemap pre-blur (crisper glossy reflections)',
-      edits: [[
-        'let k = P.y;',
-        `let k = P.y * ${f(TUNE.cubeBlur)};`,
-      ]],
+      edits: [
+        ['let tk = basis[1] * P.y;', `let tk = basis[1] * (P.y * ${f(TUNE.cubeBlur)});`],
+        ['let bk = basis[2] * P.y;', `let bk = basis[2] * (P.y * ${f(TUNE.cubeBlur)});`],
+      ],
     },
   ];
   /*PATCHES_END*/
@@ -1123,7 +1123,7 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.25';
+  const GM_VERSION = '0.26';
   if (typeof window === 'undefined') { globalThis.__u2fxTest = { PATCHES, TUNE, applyPatches }; return; }
 
   // ---- saved live settings (survive reloads) ----
@@ -1717,12 +1717,16 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
 
   // ---- hook: shader modules -------------------------------------------------
   const origCreateShaderModule = GPUDevice.prototype.createShaderModule;
+  const carLabel = (label, code) =>
+    (typeof label === 'string' && /^ps_\d+_vis(_centroid)?$/.test(label) && code.includes('ibl_coat')) ? 'ps_274_vis' : label;
   GPUDevice.prototype.createShaderModule = function (desc) {
     let newDesc = desc;
     let tag = null;
     try {
       const code = desc?.code ?? '';
-      const label = desc?.label ?? null;
+      const rawLabel = desc?.label ?? null;
+      // The car shader's number and MSAA "_centroid" suffix can change between game builds.
+      const label = carLabel(rawLabel, code);
       const hash = fnv1a(code);
       if (!fx.shaders.has(hash)) fx.shaders.set(hash, { code, label, count: 0, tags: tagShader(code) });
       fx.shaders.get(hash).count++;
@@ -1748,12 +1752,12 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     // Remember which modules the car-SSR plumbing must follow.
     try {
       const binds = ssrScanModule(desc?.code ?? '', desc?.label);
-      if (binds.length && !(desc?.label === 'ps_274_vis')) {
+      if (binds.length && carLabel(desc?.label, desc?.code ?? '') !== 'ps_274_vis') {
         SSR.modInfo.set(mod, { label: desc?.label ?? '?', binds });
         SSR.declared[desc?.label ?? '?'] = [...new Set(binds.map((x) => x.kind))].join(',');
       }
     } catch { /* ignore */ }
-    if (desc?.label === 'ps_274_vis' && newDesc !== desc && newDesc.code.includes('@group(3) @binding(0) var<uniform> U2V')) SSR.carModules.add(mod);
+    if (carLabel(desc?.label, desc?.code ?? '') === 'ps_274_vis' && newDesc !== desc && newDesc.code.includes('@group(3) @binding(0) var<uniform> U2V')) SSR.carModules.add(mod);
     if (tag) {
       console.log(`[u2fx] patched ${tag}`);
       // If our edit broke compilation, say so loudly; the game will likely lose that material.
@@ -1776,5 +1780,5 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     return tex;
   };
 
-  console.log('[u2fx] v0.25 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.26 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
 })();
