@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.26
-// @description  Label-matched WGSL patches for car paint, glass, rain-on-glass and wet roads. Also dumps shaders.
+// @version      0.62
+// @description  Label-matched WGSL patches for car paint, glass, rain-on-glass, wet roads and car shadows.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
 // @noframes
@@ -46,105 +46,163 @@
     // --- Screen-space reflections on cars (car-ssr patch) ---
     // These are LIVE: change with __u2fx.ssrSet({ strength: 0.5 }) - no reload needed.
     ssr: {
-      enabled: 1,        // 0/1
-      strength: 3,     // SSR confidence boost; 1 = normal, ~2 fills in faded hits; above ~2 changes nothing (full replace)
-      gain: 0.85,         // brightness of SSR colour vs cubemap - tune if SSR looks too hot/dim
-      startOffset: 0.33, // m; ray starts this far off the paint (avoids self-hits)
-      maxDist: 80,     // m; longest reflection ray
-      steps: 48,         // ray steps (max 48); more = fewer misses, more GPU
-      thickness: 0.35,   // m; how "thick" scene depth is assumed (higher = fewer gaps, more smearing)
-      maxCamDist: 60,  // m; cars further than this from the camera skip SSR
-      lod: 1.9,          // HDR pyramid mip to sample; higher = blurrier reflection
-      cap: 3,          // clamp on reflected HDR brightness (stops fireflies)
-      cubeGain: 0.59,
-      jitter: 0,       // per-pixel ray start noise (0..1); 0 = clean but can band, 1 = grainy     // stock 1.0  port's clearcoat cubemap lobe (outside garage); works with enabled: 0
-      stockRefl: 0.08,    // stock 1.0  ORIGINAL 2004 cubemap reflection baked into the paint - the dominant one
-      reflGain: 4.55,     // stock 1.0  brightness of the whole car reflection (SSR + cubemap)
-      // Scatter: bright lights in the reflection get a soft halo (clearcoat glow)
-      scatter: 1.4,      // halo strength on SSR reflections (0 = off)
-      scatterLod: 3.3,   // how much blurrier the halo is than the reflection (mip levels)
-      scatterThresh: 0.55,// brightness a light needs before it scatters
-      cubeScatter: 0.75,  // halo strength on cubemap reflections (0 = off)
-      // Body-locked reflection warp (moves with the car)
-      wave: 0.012,        // panel waviness strength (0 = off); ~0.01 subtle, 0.05 wobbly
-      waveFreq: 1.95,     // waves per metre
-      peel: 0.0025,       // orange-peel strength (0 = off)
-      peelFreq: 107,    // bumps per metre; when too fine to see, it turns into blur instead
+      enabled: 1,
+      strength: 2.75,
+      gain: 0.8,
+      startOffset: 0.07,
+      maxDist: 80,
+      steps: 48,
+      thickness: 1.25,
+      maxCamDist: 105,
+      lod: 0.85,
+      cap: 7,
+      cubeGain: 0.66,
+      jitter: 0,
+      stockRefl: 0,
+      reflGain: 3.95,
+      scatter: 0.2,
+      scatterLod: 3.3,
+      scatterThresh: 0.55,
+      cubeScatter: 0,
+      wave: 0.019,
+      waveFreq: 1.95,
+      peel: 0.0025,
+      peelFreq: 107,
       peelBlur: 0,
-      peelFade: 4,     // how far peel stays visible before fading to blur (higher = farther, may shimmer)     // how much unresolved orange peel blurs reflections (mip levels per unit peel)
+      peelFade: 4,
       shineWarp: 1.2,
-      // Taillights with depth
-      lampFx: 2,         // overall strength of the reshaped taillight glow (0 = stock lamps)
-      tailLevel: 0.15,   // running/parking light brightness (stock 1)
-      brakeLevel: 0.65,   // brake light brightness (stock 1)
-      lampDepth: 0.044,  // m; how far the emitters sit behind the lens
-      lampCell: 0.15,   // m; emitter spacing (small = LED grid, ~0.08 = bulb hotspots)
-      lampStructure: 1,// how visible the individual emitters are (0 = even glow)
-      lampAim: 4.3,      // how tightly the glow is aimed straight back (higher = dimmer at an angle)
-      lampHeat: 1.5,     // how much on-axis cores shift toward orange-white
-      // Incandescent bulbs (lampMode 1). Positions are car-local metres on ONE side; mirrored to the other.
-      // Use debug: 12 to see each bulb's outline (coloured by number) over the lights while placing them.
-      lampMode: 1,       // 0 = emitter grid, 1 = placed bulbs
-      bulbCount: 2,      // bulbs per side (1-10)
-      bulbScope: 0,      // 0 = bulbs on your car only (other cars use the grid), 1 = all cars
-      bulbGlow: 1.65,     // size of the soft glow around each filament
-      grooves: 1,        // grooved lens over the bulbs: 0 off, 1 vertical (shimmer moving left/right), 2 horizontal
-      groovePeriod: 0.0065, // m; groove width
-      grooveStrength: 1.35, // how far each groove bends the view (bulb stretch)
-      grooveProfile: 1,  // 0 cylindrical flutes (smooth waves), 1 prism facets (stepped copies)
-      // Lamp lens reflections (all lamps)
-      lensRefl: 1.45,     // strength of real reflections on lamp lenses (0 = port's stock sheen only)
-      lensF0: 0.08,      // face-on reflectivity of the plastic (grazing angles go to 1)
-      lensHL: 0.9,       // streetlamp / headlight highlights on lenses
-      lensBlur: 0.55,     // reflection blur on lenses (mip)
-      bulb0y: 0.61, bulb0z: 0.545, bulb0r: 0.039, bulb0i: 1.7,
-      bulb1y: 0.49, bulb1z: 0.545, bulb1r: 0.036, bulb1i: 2,
-      bulb2y: 0.54, bulb2z: 0.6, bulb2r: 0.035, bulb2i: 1,
-      bulb3y: 0.48, bulb3z: 0.6, bulb3r: 0.035, bulb3i: 1,
-      bulb4y: 0.42, bulb4z: 0.6, bulb4r: 0.035, bulb4i: 1,
-      bulb5y: 0.36, bulb5z: 0.6, bulb5r: 0.035, bulb5i: 1,
-      bulb6y: 0.3, bulb6z: 0.6, bulb6r: 0.035, bulb6i: 1,
-      bulb7y: 0.24, bulb7z: 0.6, bulb7r: 0.035, bulb7i: 1,
-      bulb8y: 0.18, bulb8z: 0.6, bulb8r: 0.035, bulb8i: 1,
-      bulb9y: 0.12, bulb9z: 0.6, bulb9r: 0.035, bulb9i: 1,
-      // Position-aware cubemap
-      parallax: 1,     // 0 = infinitely distant cubemap (stock), 1 = fully corrected
-      proxyRadius: 25,   // m; rough distance to the surroundings (buildings, walls)
-      groundDrop: 0.5,   // m; ground height below the capture point
-      proxyCenter: 0,    // 0 = cubemap captured at your car, 1 = at the camera
-      // Reflection history (temporal)
-      history: 1,        // 0/1
-      histMemory: 0.35,  // seconds a reflection lingers after SSR loses it
-      histBlend: 0.3,    // how much each new frame counts (lower = smoother but more lag)
-      histTol: 0.03,     // m; how close a body point must be to count as "the same spot" last frame    // ripple Custom Shine glow brightness with the wave/peel noise (0 = smooth)
-      // Tinted base-coat layer under the clearcoat
-      under: 0.1,        // strength (0 = off)
-      underShift: 0.01,   // how far the under-reflection bends toward the surface normal (0..1)
-      underLod: 1.3,     // blurriness (mip level)
-      underDist: 29.5,   // m; how far away the soft screen sample looks
-      // Dust & grime
-      dirt: 0.5,         // full dirt amount (0 = off, 1 = filthy)
-      dirtBuild: 20,     // minutes to build up to full; 0 = instantly. __u2fx.wash() resets
-      dirtHeight: 0.35,  // m in car-local Z where dirt fades out; tune with debug: 4
-      dirtScale: 2.5,    // splotch size (higher = smaller splotches)
-      dirtRear: 0.8,     // extra dirt toward the back
-      // Rain beads (the port's own effect)
-      dropGain: 0,     // brightness (stock 1)
-      dropDist: 5,     // visible-distance multiplier (stock 1 = fades out by ~9 m)
-      dropWetMin: 0,   // >0 keeps some beads even when dry (0..1)
+      lampFx: 2,
+      tailLevel: 0.15,
+      brakeLevel: 0.65,
+      lampDepth: 0.044,
+      lampCell: 0.15,
+      lampStructure: 1,
+      lampAim: 4.3,
+      lampHeat: 1.5,
+      lampMode: 1,
+      bulbCount: 2,
+      bulbScope: 0,
+      bulbGlow: 1.65,
+      grooves: 1,
+      groovePeriod: 0.0065,
+      grooveStrength: 1.35,
+      grooveProfile: 1,
+      lensRefl: 1.45,
+      lensF0: 0.08,
+      lensHL: 0.9,
+      lensBlur: 0.55,
+      bulb0y: 0.61,
+      bulb0z: 0.545,
+      bulb0r: 0.039,
+      bulb0i: 1.7,
+      bulb1y: 0.49,
+      bulb1z: 0.545,
+      bulb1r: 0.036,
+      bulb1i: 2,
+      bulb2y: 0.54,
+      bulb2z: 0.6,
+      bulb2r: 0.035,
+      bulb2i: 1,
+      bulb3y: 0.48,
+      bulb3z: 0.6,
+      bulb3r: 0.035,
+      bulb3i: 1,
+      bulb4y: 0.42,
+      bulb4z: 0.6,
+      bulb4r: 0.035,
+      bulb4i: 1,
+      bulb5y: 0.36,
+      bulb5z: 0.6,
+      bulb5r: 0.035,
+      bulb5i: 1,
+      bulb6y: 0.3,
+      bulb6z: 0.6,
+      bulb6r: 0.035,
+      bulb6i: 1,
+      bulb7y: 0.24,
+      bulb7z: 0.6,
+      bulb7r: 0.035,
+      bulb7i: 1,
+      bulb8y: 0.18,
+      bulb8z: 0.6,
+      bulb8r: 0.035,
+      bulb8i: 1,
+      bulb9y: 0.12,
+      bulb9z: 0.6,
+      bulb9r: 0.035,
+      bulb9i: 1,
+      sceneLight: 1,
+      sceneRef: 0.48,
+      sceneRoad: 0.8,
+      sceneEase: 0.4,
+      roadEase: 0.25,
+      sceneMin: 0,
+      lampLight: 0.95,
+      lampTint: 1,
+      otherCars: 1,
+      otherEase: 0.9,
+      lampShadows: 0.83,
+      headShadows: 0.84,
+      lampHold: 3,
+      lampReach: 2.4,
+      smokeHide: 1,
+      smokeThick: 0.7,
+      smokeWisps: 1,
+      smokeGray: 0.45,
+      rainMist: 0.55,
+      sprayFade: 0.65,
+      sprayWhite: 0.9,
+      smokeFade: 4.1,
+      smokeSpread: 1.05,
+      smokeRise: 0.4,
+      smokePush: 1.25,
+      smokeLight: 1.15,
+      lampFade: 1.5,
+      shadowFill: 0.05,
+      glowLight: 4.6,
+      selfShade: 0.91,
+      glowWorld: 1.7,
+      parallax: 1,
+      proxyRadius: 14.5,
+      groundDrop: 2,
+      proxyCenter: 0,
+      history: 1,
+      histMemory: 1.1,
+      histBlend: 0.3,
+      histTol: 0.055,
+      under: 0.85,
+      underDepth: 0.18,
+      underLod: 1.5,
+      dirt: 1,
+      dirtBuild: 48,
+      dirtHeight: 0.21,
+      dirtScale: 10,
+      dirtRear: 2.15,
+      dropGain: 0.9,
+      dropsMode: 1,
+      dropsSize: 0.65,
+      dropsDensity: 2,
+      dropsLens: 0.75,
+      dropsRefl: 0.4,
+      dropsRun: 2,
+      dropsRunSpeed: 1.55,
+      dropsWind: 1,
+      dropsFar: 0,
+      dropsDist: 3.8,
+      dropsDry: 0,
+      dropsGlass: 1,
       flakeGain: 2.15,
-      flakeDist: 5,    // stretches the port's flake fade (stock: gone by 7.2 m); higher = sparkle farther   // metallic flake sparkle (port's own; reflGain made them very bright). 0 = off
-      // Ground bounce + horizon occlusion
-      bounce: 1,       // fill light from the ground below (underglow, lit asphalt); 0 = off
-      bounceLod: 3.1,    // blurriness of the ground sample (mip); low values shimmer as the camera moves
-      bounceReach: 0.35,  // m added to the 0.6 m sampling ring around each panel
-      horizon: 0.6,     // how much downward reflections are replaced by the ground (0 = stock sky-ish)
-      // Highlights from real lights
-      highlights: 1.65,   // strength (0 = off)
-      hlShine: 750,      // sharpness on full-gloss paint (higher = tighter pinpoint)
-      hlLamps: 1,        // streetlamps on/off
-      hlBeams: 1,        // other cars' headlight beams on/off
-      debug: 0,          // 0 off | 1 SSR | 2 magenta | 3 depth | 4 dirt | 5 under x4 | 6 under source | 7 highlights | 8 bounce | 9 history | 10 parallax | 11 lamp structure | 12 bulb outlines
+      flakeDist: 5,
+      bounce: 1.3,
+      bounceSoft: 0.3,
+      bounceWide: 0.55,
+      neonBounce: 0.35,
+      horizon: 0.22,
+      highlights: 2.5,
+      hlShine: 750,
+      hlLamps: 1,
+      hlBeams: 1,
+      debug: 0,
     },
   };
   /*TUNE_END*/
@@ -155,6 +213,38 @@
   // Injected into ps_274_vis. Group 3 is bound by the JS hooks below.
   // Uses LAST frame's HDR pyramid + linear depth (the car is drawn before this
   // frame's are built), reprojected with the port's own prevVpRel matrix.
+  // The road under a car, measured by CAR_LIGHT_WGSL from last frame's picture. at(i) = one of 69 rows: 16 cars x 4, 3 of the
+  // light readings, then your own car. Result: the road's up direction and how high p is above it (up = 0: not measured yet)
+  const roadWgsl = (at, frame) => /* wgsl */ `
+fn u2fx_road(p: vec3f) -> vec4f {
+  var best = 6.0;
+  var out = vec4f(0.0);
+  for (var i = 0u; i < 17u; i++) {
+    let own = i == 16u;
+    let c = ${at('select(i * 4u, 67u, own)')};
+    if (c.w < 0.5 || (${frame} + 65537.0 - c.w) % 65536.0 > 60.0) { continue; }
+    let v = p - c.xyz;
+    let d = length(v);
+    if (d >= best) { continue; }
+    let u = ${at('select(i * 4u + 3u, 68u, own)')};
+    if (u.w <= 0.0) { continue; }
+    best = d;
+    out = vec4f(u.xyz, dot(u.xyz, v) + u.w);
+  }
+  return out;
+}
+`;
+  // Last frame's camera, seen from this frame's: the point its matrix sends to nowhere
+  const PREV_EYE = /* wgsl */ `
+fn u2fx_prev_eye() -> vec3f {
+  let M = U2V.prevVpRel;
+  let x = vec3f(M[0].x, M[1].x, M[2].x);
+  let y = vec3f(M[0].y, M[1].y, M[2].y);
+  let w = vec3f(M[0].w, M[1].w, M[2].w);
+  let det = dot(x, cross(y, w));
+  return -(M[3].x * cross(y, w) + M[3].y * cross(w, x) + M[3].w * cross(x, y)) / select(det, 1e-6, abs(det) < 1e-6);
+}
+`;
   const CAR_SSR_WGSL = /* wgsl */ `
 // ---- u2fx car SSR ----
 struct U2fxLight { pr: vec4f, ck: vec4f }
@@ -168,7 +258,8 @@ struct U2fxVis {           // prefix of the port's VisU uniform (byte offsets ma
   env1: vec4f,             // 80: sunset, clock, nos_blur, speed
   misc: vec4f,             // 96: frameIdx, hizMips, isHdr, invAspect
   padHdr: vec4f,           // 112: postStride, hasNativeZ, dt, consoleGamma
-  pad: array<vec4f, 16>,   // 128..384
+  view: mat4x4f,           // 128: world -> view (x right, y up, z depth)
+  pad: array<vec4f, 12>,   // 192..384
   prevVpRel: mat4x4f,      // 384: camera-relative world -> previous-frame clip
   cam: vec4f,              // 448
   sunDir: vec4f, fogCol: vec4f,
@@ -187,18 +278,23 @@ struct U2fxVis {           // prefix of the port's VisU uniform (byte offsets ma
   tint: vec4f,            // 3248
 }
 // a: enabled, strength, gain, startOffset   b: maxDist, steps, thickness, maxCamDist
-// c: lod, cap, cubeGain, jitter                  d: debug mode, stockRefl, reflGain, -
+// c: lod, cap, cubeGain, jitter                  d: debug mode, stockRefl, reflGain, otherCars
 // e: scatter, scatterLod, scatterThresh, cubeScatter   f: peel, peelFreq, wave, waveFreq
-// g: under, underShift, underLod, underDist            h: dirtNow, dirtHeight, dirtScale, dirtRear
-// i: dropGain, dropDist, dropWetMin, flakeGain
-// j: bounce, bounceLod, bounceReach, horizon          k: highlights, hlShine, hlLamps, hlBeams
+// g: under, underDepth (m), underLod, cubemap capture on             h: dirtNow, dirtHeight, dirtScale, dirtRear
+// i: dropGain (wet film), dropsWind, otherEase, flakeGain
+// j: bounce, bounceSoft, bounceWide, horizon          k: highlights, hlShine, hlLamps, hlBeams
 // l: shineWarp, peelBlur, peelFade, flakeDist                  m: history on, memory (s), blend, match tolerance (m)
 // n: parallax strength, proxy radius (m), ground drop (m), proxy centre (0 car, 1 camera)
 // o: lampFx, tailLevel, brakeLevel, lampDepth (m)      p: cell size (m), structure, collimation, core heat
 // q: lamp mode (0 grid, 1 bulbs), bulb count, scope (0 my car, 1 all), glow   bulbs[i]: y (m, mirrored), z (m), radius (m), brightness
 // r: lens grooves (0 off, 1 vertical, 2 horizontal), groove period (m), groove strength, profile (0 cylindrical, 1 prism)
 // s: lens reflection strength, lens F0, lens highlight strength, lens blur
-struct U2fxP { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f, f: vec4f, g: vec4f, h: vec4f, i: vec4f, j: vec4f, k: vec4f, l: vec4f, m: vec4f, n: vec4f, o: vec4f, p: vec4f, q: vec4f, r: vec4f, s: vec4f, bulbs: array<vec4f, 10> }
+// t: dropsMode, size, density, lens     u: refl, run amount, run speed, far growth     w: dry amount, glass amount, time (s), visible distance
+// x: sceneLight, sceneRef, lampLight, sceneMin
+// glow: light from glowing signs, windows and lamps in the cubemap, same order as amb, times glowLight (glow[0].w = headShadows)
+// amb: light arriving from cubemap +X, -X, +Y, -Y, +Z, -Z, averaged and steadied by the script (amb[0].w = 1 once known, amb[1].w = share of the road, amb[2].w = lampTint, amb[3..5].w = hue of a coloured pool of light x its strength)
+// y: neonBounce
+struct U2fxP { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f, f: vec4f, g: vec4f, h: vec4f, i: vec4f, j: vec4f, k: vec4f, l: vec4f, m: vec4f, n: vec4f, o: vec4f, p: vec4f, q: vec4f, r: vec4f, s: vec4f, bulbs: array<vec4f, 10>, t: vec4f, u: vec4f, w: vec4f, x: vec4f, amb: array<vec4f, 6>, glow: array<vec4f, 6>, y: vec4f }
 @group(3) @binding(0) var<uniform> U2V: U2fxVis;
 @group(3) @binding(1) var u2fxSmp: sampler;
 @group(3) @binding(2) var u2fxHiz: texture_2d<f32>;
@@ -209,6 +305,8 @@ struct U2fxP { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f, f: vec4f, g: ve
 @group(3) @binding(6) var u2fxHistInP: texture_2d<f32>;                        // last frame: xyz = car-local point, w = distance
 @group(3) @binding(7) var u2fxHistOutC: texture_storage_2d<rgba16float, write>;
 @group(3) @binding(8) var u2fxHistOutP: texture_storage_2d<rgba32float, write>;
+// Samples from your car's paint (normal, view ray, direction to the car, cubemap direction), only for the check shown in the tuner
+@group(3) @binding(9) var<storage, read_write> u2fxProbe: array<vec4f, 12325>;   // 1024 samples, one cubemap capture (u2fx_capture), light readings (u2fx_light_probe), light at other cars (CAR_LIGHT_WGSL)
 var<private> U2FX_DBG: vec4f;  // debug colour from the SSR path (a > 0 = set)
 var<private> U2FX_FRAG: vec2f;     // this fragment's pixel (set in the car shader's main)
 var<private> U2FX_HAS_FRAG: bool;
@@ -233,11 +331,11 @@ fn u2fx_stock(lit_in: vec3f, gb: vec3f, noenv: vec3f, shine: vec3f, lpos: vec3f,
     var nz = 0.0;
     if (F.z > 0.0) {
       let fw = 1.0 - smoothstep(0.2, 0.5, lfw * F.w);
-      nz += u2fx_vnoise3(lpos * F.w + vec3f(3.1, 7.7, 1.3)).x * min(F.z * 25.0, 1.5) * fw;
+      if (fw > 0.0) { nz += u2fx_wave_at(lpos).x * min(F.z * 25.0, 1.5) * fw; }
     }
     if (F.x > 0.0) {
       let fd = u2fx_peel_fades(lfw, F.y);
-      nz += u2fx_peel(lpos, F.y, fd.x, fd.y).x * min(F.x * 100.0, 1.5) * 0.6;
+      nz += u2fx_peel_at(lpos, fd).x * min(F.x * 100.0, 1.5) * 0.6;
     }
     lit += max(shine, vec3f(0.0)) * clamp(nz * S, -0.9, 2.0);
   }
@@ -277,16 +375,23 @@ fn u2fx_bulb_overlay(lit: vec3f, lp: vec3f) -> vec3f {
   return col;
 }
 
+fn u2fx_view(k: f32) -> bool { return abs(U2P.d.x - k) < 0.5; }
 fn u2fx_debug(lit: vec3f) -> vec3f {
-  let m = U2P.d.x;
-  if (m > 11.5) { return select(lit, u2fx_bulb_overlay(lit, U2FX_LPOS), dot(U2FX_LPOS, U2FX_LPOS) > 0.0); }   // 12: bulb outlines
-  if (m > 1.5 && m < 2.5) { return lit * vec3f(1.0, 0.15, 1.0) + vec3f(0.6, 0.0, 0.6); }   // 2: whole car magenta
-  if (m > 3.5) { return select(vec3f(0.0), U2FX_DBG.rgb, U2FX_DBG.a > 1.5); }   // 4-6: paint-only views
-  if (m > 0.5) {                                                                  // 1 / 3: colours from the SSR path
-    if (U2FX_DBG.a > 0.0) { return U2FX_DBG.rgb; }
-    return vec3f(0.0, 0.0, 1.2);                                                  // blue: PBR reflection path never reached
+  let m = u32(U2P.d.x + 0.5);
+  switch (m) {
+    case 0u, 19u: { return lit; }                                                 // 19: only shadows, drawn by the final picture
+    case 1u, 3u: { return select(vec3f(0.0, 0.0, 1.2), U2FX_DBG.rgb, U2FX_DBG.a > 0.0); }   // blue: PBR reflection path never reached
+    case 2u: { return lit * vec3f(1.0, 0.15, 1.0) + vec3f(0.6, 0.0, 0.6); }       // whole car magenta
+    case 10u, 15u, 16u, 17u: { return U2FX_VIEW; }                                // cubemap checks, light on the paint
+    case 12u: { return select(lit, u2fx_bulb_overlay(lit, U2FX_LPOS), dot(U2FX_LPOS, U2FX_LPOS) > 0.0); }
+    case 14u: {                                                                   // speed: blue 0, green 50, yellow 100, red 150+ km/h
+      let k = u2fx_speed(U2FX_REL) * 3.6;
+      let c1 = mix(vec3f(0.0, 0.1, 1.2), vec3f(0.0, 1.0, 0.1), saturate(k / 50.0));
+      let c2 = mix(c1, vec3f(1.1, 1.0, 0.0), saturate(k / 50.0 - 1.0));
+      return mix(c2, vec3f(1.3, 0.0, 0.0), saturate(k / 50.0 - 2.0));
+    }
+    default: { return select(vec3f(0.0), U2FX_DBG.rgb, U2FX_DBG.a > 1.5); }       // one effect by itself, black elsewhere
   }
-  return lit;
 }
 
 fn u2fx_hash3(p: vec3f) -> vec3f {
@@ -365,6 +470,18 @@ fn u2fx_peel_fades(lfw: f32, freq: f32) -> vec2f {
   return vec2f(1.0 - smoothstep(0.08, 0.45, x), 1.0 - smoothstep(0.08, 0.45, x * 2.17));
 }
 
+// The two noises above at this fragment. The Custom Shine ripple and the reflection warp both need them
+var<private> U2FX_NZ: vec4f;     // panel waviness, w = 1 once known
+var<private> U2FX_PL: vec4f;     // orange peel
+var<private> U2FX_PL_OK: bool;
+fn u2fx_wave_at(lpos: vec3f) -> vec3f {
+  if (U2FX_NZ.w < 0.5) { U2FX_NZ = vec4f(u2fx_vnoise3(lpos * U2P.f.w + vec3f(3.1, 7.7, 1.3)), 1.0); }
+  return U2FX_NZ.xyz;
+}
+fn u2fx_peel_at(lpos: vec3f, fd: vec2f) -> vec4f {
+  if (!U2FX_PL_OK) { U2FX_PL = u2fx_peel(lpos, U2P.f.y, fd.x, fd.y); U2FX_PL_OK = true; }
+  return U2FX_PL;
+}
 // Body-locked reflection warp: large panel waviness + fine orange peel (blurs instead when it would alias)
 var<private> U2FX_BLUR: f32;     // extra mip blur from orange peel too fine to resolve (set in u2fx_warp)
 fn u2fx_warp(lpos: vec3f, lfw: f32) -> vec3f {
@@ -373,11 +490,11 @@ fn u2fx_warp(lpos: vec3f, lfw: f32) -> vec3f {
   U2FX_BLUR = 0.0;
   if (F.z > 0.0) {
     let fade = 1.0 - smoothstep(0.2, 0.5, lfw * F.w);
-    w += u2fx_vnoise3(lpos * F.w + vec3f(3.1, 7.7, 1.3)) * (F.z * fade);
+    if (fade > 0.0) { w += u2fx_wave_at(lpos) * (F.z * fade); }
   }
   if (F.x > 0.0) {
     let fd = u2fx_peel_fades(lfw, F.y);
-    if (fd.x + fd.y > 0.0) { w -= u2fx_peel(lpos, F.y, fd.x, fd.y).yzw * (F.x * 0.8); }   // bend by the bump slope
+    if (fd.x + fd.y > 0.0) { w -= u2fx_peel_at(lpos, fd).yzw * (F.x * 0.8); }   // bend by the bump slope
     // Bumps smaller than a pixel still scatter light: turn the unresolved part into blur
     U2FX_BLUR = (1.0 - 0.6 * fd.x - 0.4 * fd.y) * F.x * max(U2P.l.y, 0.0);
   }
@@ -394,35 +511,35 @@ fn u2fx_scatter_pyr(uv: vec2f, lod: f32) -> vec3f {
   return max(wide - vec3f(E.z), vec3f(0.0)) * E.x;
 }
 
-// Tinted base-coat layer seen through the clearcoat: soft, paint-coloured, bent toward the normal, strongest face-on.
+// Tinted base coat under the clearcoat: a second mirror lying G.y metres below the paint, tinted with its colour.
+// Light bends into the lacquer, bounces off that lower mirror and leaves a little further along the panel, heading the
+// same way as the clearcoat reflection. At depth 0 both reflections line up exactly; with depth, near things separate
+// from the top reflection more than far ones, like a real double reflection.
 fn u2fx_under(rel: vec3f, rw: vec3f, n: vec3f, r_dir: vec3f, tint: vec3f, gloss: f32, f5: f32, in_garage: bool) -> vec3f {
   let G = U2P.g;
   if (G.x <= 0.0 || gloss <= 0.0) { return vec3f(0.0); }
-  let ctop = f32(textureNumLevels(tex0)) - 1.0;
-  let cube_u = textureSampleLevel(tex0, smp0, r_dir, min(G.z + 1.0, ctop)).rgb;
-  var col = cube_u;
-  var src = 0.0;   // 0 = cubemap, 1 = screen
-  let pd = textureDimensions(u2fxPyr, 0);
-  if (!in_garage && pd.x >= 2u && U2P.a.x > -0.5) {
-    let ru = normalize(mix(rw, n, G.y));
-    let c = u2fx_prev_clip(rel + ru * G.w);
-    if (c.w > 0.1) {
-      let uv = u2fx_uv(c);
-      let ef = smoothstep(0.0, 0.1, uv.x) * smoothstep(1.0, 0.9, uv.x) * smoothstep(0.0, 0.1, uv.y) * smoothstep(1.0, 0.9, uv.y);
-      if (ef > 0.0) {
-        let top = f32(textureNumLevels(u2fxPyr)) - 1.0;
-        let sc = textureSampleLevel(u2fxPyr, u2fxSmp, clamp(uv, vec2f(0.0), vec2f(1.0)), min(G.z, top)).rgb * U2P.a.z;
-        col = mix(col, min(sc, vec3f(U2P.c.y)), ef);
-        src = ef;
-      }
-    }
+  let ru = select(U2FX_RW, rw, in_garage);
+  let along = ru - n * dot(ru, n);                                        // sin(angle), pointing along the panel
+  let off = along * (2.0 * max(G.y, 0.0) / sqrt(max(2.25 - dot(along, along), 0.1)));   // 2 * depth * tan(refracted angle), n = 1.5
+  let pu = rel + off;
+  var cd = r_dir;
+  if (U2FX_FIT > 0.0) {
+    var dw = u2fx_look(rel, ru);                                          // same as the clearcoat
+    if (G.y > 0.0) { dw = normalize(dw + (u2fx_proxy(pu, ru) - u2fx_proxy(rel, ru)) * U2FX_FIT); }
+    cd = u2fx_to_cube(dw);
   }
+  let ctop = f32(textureNumLevels(tex0)) - 1.0;
+  var col = textureSampleLevel(tex0, smp0, cd, min(G.z + 0.2, ctop)).rgb;
+  U2FX_SLOD = max(G.z, 0.0);
+  let r = u2fx_ssr_core(pu, ru, in_garage, col, 0.5);                     // blurry and faint: half the steps look the same
+  U2FX_SLOD = -1.0;
+  let src = saturate(r.w);                                                // 0 = cubemap, 1 = screen
+  col = mix(col, r.rgb, src);
   let tl = max(max(tint.r, tint.g), tint.b);
   let hue = tint / max(tl, 0.05);                    // paint hue at full brightness
   let outc = col * hue * (G.x * gloss * (1.0 - 0.85 * f5));
-  let m = U2P.d.x;
-  if (m > 4.5 && m < 5.5) { U2FX_DBG = vec4f(outc * 4.0, 2.0); }                         // 5: under-layer x4
-  if (m > 5.5) { U2FX_DBG = vec4f(mix(vec3f(0.1, 0.2, 1.2), vec3f(0.1, 1.2, 0.2), src), 2.0); } // 6: blue = cubemap, green = screen
+  if (u2fx_view(5.0)) { U2FX_DBG = vec4f(outc * 4.0, 2.0); }                         // 5: under-layer x4
+  if (u2fx_view(6.0)) { U2FX_DBG = vec4f(mix(vec3f(0.1, 0.2, 1.2), vec3f(0.1, 1.2, 0.2), src), 2.0); } // 6: blue = cubemap, green = screen
   return outc;
 }
 
@@ -438,7 +555,7 @@ fn u2fx_dirt(col: vec3f, c_cap: vec3f, alb: vec3f, lpos: vec3f, n: vec3f, wet: f
   var d = saturate(low * rear * side * (0.55 + 0.75 * blot) - 0.15 + 0.25 * grain);
   d = saturate(d * H.x + H.x * 0.12 * blot);        // plus a light film over the whole car
   d *= 1.0 - 0.85 * smoothstep(0.15, 0.7, wet);      // rain washes it off
-  if (U2P.d.x > 3.5 && U2P.d.x < 4.5) { U2FX_DBG = vec4f(vec3f(d), 2.0); }
+  if (u2fx_view(4.0)) { U2FX_DBG = vec4f(vec3f(d), 2.0); }
   let light = min(c_cap / max(alb, vec3f(0.04)), vec3f(4.0));
   let dl = dot(light, vec3f(0.299, 0.587, 0.114));
   return mix(col, vec3f(0.30, 0.27, 0.22) * dl, d);
@@ -446,49 +563,259 @@ fn u2fx_dirt(col: vec3f, c_cap: vec3f, alb: vec3f, lpos: vec3f, n: vec3f, wet: f
 
 var<private> U2FX_BELOW: vec4f;  // blurred ground next to this pixel (rgb, weight); set in u2fx_refl
 
-// Blurred colour of the ground around this surface point, from last frame's screen.
-// Averages a ring of 8 samples so it doesn't flip on/off as the camera moves; samples hidden
-// behind something well in front of them (usually this car's own body) are thrown out.
+var<private> U2FX_NEON: vec3f;   // light of the neon under the car arriving at this pixel by way of the road
+
+${roadWgsl((i) => `u2fxProbe[12256u + ${i}]`, 'U2V.misc.x')}${PREV_EYE}
+// The road next to this point: its up direction, and how high the point is above it. Until it has been measured, a guess
+// from the nearest car
+fn u2fx_road_here(rel: vec3f) -> vec4f {
+  let r = u2fx_road(rel + U2V.cam.xyz);
+  if (r.z > 0.5) { return r; }
+  var best = 1e9;
+  var z = U2V.carPos.z;
+  for (var i = 0u; i < min(U2V.coverMeta.z, 12u); i++) {
+    let v = U2V.cars[i].posW.xyz - U2V.cam.xyz - rel;
+    let d = dot(v, v);
+    if (U2V.cars[i].fwdL.w >= 0.5 && d < best) { best = d; z = U2V.cars[i].posW.z; }
+  }
+  return vec4f(0.0, 0.0, 1.0, rel.z - (z - U2V.cam.z - 0.45));
+}
+
+// Blurred colour of the road this panel looks down on, from last frame's picture. The samples lie on the road itself, fanned
+// out in front of the panel, and only count where the picture really shows the road there, not a skirt, bumper or wheel.
 // w = how much to trust it (0 = nothing usable).
-fn u2fx_below(rel: vec3f, n: vec3f) -> vec4f {
+fn u2fx_below(rel: vec3f, n: vec3f, road: vec4f) -> vec4f {
   let J = U2P.j;
   let pd = textureDimensions(u2fxPyr, 0);
   let hd = textureDimensions(u2fxHiz, 0);
   if (pd.x < 2u || hd.x < 2u || U2P.a.x < -0.5) { return vec4f(0.0); }
   let hmax = vec2i(hd) - vec2i(1);
   let top = f32(textureNumLevels(u2fxPyr)) - 1.0;
-  let lod = min(J.y, top);
-  let R = 0.6 + max(J.z, 0.0);
+  let h = max(road.w, 0.05);
+  let eye = u2fx_prev_eye();
   let nl = length(n.xy);
-  let nd = select(vec2f(0.0), n.xy / max(nl, 1e-4), nl > 0.05);
+  let nd = select(vec2f(1.0, 0.0), n.xy / max(nl, 1e-4), nl > 1e-3);
+  let open = 1.0 - smoothstep(0.1, 0.5, nl);                                   // facing straight down: look all around
   var acc = vec3f(0.0);
   var wsum = 0.0;
   var hits = 0.0;
-  for (var k = 0; k < 8; k++) {
-    let a = f32(k) * 0.78539816;
-    let d = vec2f(cos(a), sin(a));
-    let c = u2fx_prev_clip(rel + vec3f(d * R, -0.25));
+  for (var k = 0; k < 12; k++) {
+    let ring = f32(k / 4);
+    let a = (f32(k % 4) - 1.5 + 0.33 * (ring - 1.0)) * mix(0.55, 1.5708, open);
+    let r = (0.25 + 0.4 * ring) * J.z + 0.1;
+    let d = vec2f(nd.x * cos(a) - nd.y * sin(a), nd.x * sin(a) + nd.y * cos(a));
+    let p = vec3f(rel.xy + d * r, rel.z - (road.w + dot(road.xy, d * r)) / road.z);
+    let c = u2fx_prev_clip(p);
     if (c.w <= 0.1) { continue; }
     let uv = u2fx_uv(c);
     if (any(uv < vec2f(0.01)) || any(uv > vec2f(0.99))) { continue; }
     let sz = textureLoad(u2fxHiz, clamp(vec2i(uv * vec2f(hd)), vec2i(0), hmax), 0).x;
-    if (sz < c.w - (0.8 + 0.03 * c.w)) { continue; }            // blocked by the car body (or anything well in front)
-    let wd = select(1.0, 0.35 + 0.65 * saturate(dot(d, nd)), nl > 0.05);  // favour ground on the side the panel faces
-    acc += textureSampleLevel(u2fxPyr, u2fxSmp, uv, lod).rgb * wd;
-    wsum += wd;
-    hits += 1.0;
+    let up = dot(road.xyz, p - eye);
+    let seen = 1.0 - smoothstep(0.06, 0.15, abs(up * (sz / c.w - 1.0)) - 0.004 * c.w);     // how far what's there is above or below the road
+    if (seen <= 0.0) { continue; }
+    let lod = clamp(log2(f32(pd.y) * 0.6 * r * J.y * saturate(-up / c.w) / c.w), 0.0, top);
+    let w = seen * h / (h * h + r * r + 0.05);
+    acc += min(textureSampleLevel(u2fxPyr, u2fxSmp, uv, lod).rgb, vec3f(4.0)) * w;
+    wsum += w;
+    hits += seen;
   }
-  if (wsum <= 0.0) { return vec4f(0.0); }
-  return vec4f(min(acc / wsum * U2P.a.z, vec3f(U2P.c.y)), smoothstep(0.0, 2.0, hits));
+  if (wsum <= 1e-4) { return vec4f(0.0); }
+  return vec4f(min(acc / wsum * U2P.a.z, vec3f(U2P.c.y)), smoothstep(0.0, 3.0, hits));
+}
+
+// The neon lies under the car, so its pool is mostly out of sight. The game lists it as a light (kind 0), so its colour, and any
+// pulsing, is known: treat the road around the car as a strip that glows with it, strongest low down and near the middle.
+fn u2fx_neon(rel: vec3f, n: vec3f, road: vec4f) -> vec3f {
+  let h = max(road.w, 0.04);
+  let side = 0.5 * (1.0 - h / sqrt(h * h + 1.0)) * (1.0 - abs(n.z)) * saturate(1.0 - 1.4 * n.z);
+  let form = side + max(-n.z, 0.0) * 0.8 / (1.0 + 2.0 * h * h);
+  if (form <= 0.002 || h > 2.5) { return vec3f(0.0); }
+  var sum = vec3f(0.0);
+  var wsum = 0.0;
+  var most = 0.0;
+  for (var k = 0u; k < min(U2V.counts.y, 24u); k++) {
+    let L = U2V.lights[k];
+    if (L.ck.w >= 0.5) { continue; }
+    let v = rel + U2V.cam.xyz - L.pr.xyz;
+    let w = 1.0 - smoothstep(1.3, 3.2, length(v.xy));
+    if (w <= 0.0 || abs(v.z) > 2.5) { continue; }
+    sum += L.ck.rgb * w * w;
+    wsum += w;
+    most = max(most, w);
+  }
+  if (wsum <= 0.0) { return vec3f(0.0); }
+  return min(max(sum / wsum, vec3f(0.0)), vec3f(4.0)) * (form * (1.0 - smoothstep(0.25, 0.8, U2V.env0.w)));
 }
 
 // Ground bounce: paint picks up the colour of what's beneath it (underglow, lit asphalt)
 fn u2fx_bounce(n: vec3f, alb: vec3f, in_garage: bool) -> vec3f {
   let J = U2P.j;
-  if (J.x <= 0.0 || in_garage) { return vec3f(0.0); }
+  if (in_garage) { return vec3f(0.0); }
   let w = saturate(0.55 - n.z * 0.9) * U2FX_BELOW.w;
-  let outc = alb * U2FX_BELOW.rgb * (J.x * w);
-  if (U2P.d.x > 7.5) { U2FX_DBG = vec4f(outc * 3.0, 2.0); }     // 8: bounce only
+  let outc = alb * U2FX_BELOW.rgb * (max(J.x, 0.0) * w) + (alb * 0.9 + vec3f(0.06)) * U2FX_NEON * (1.3 * U2P.y.x);     // 0.06: the lacquer's own shine
+  if (u2fx_view(8.0)) { U2FX_DBG = vec4f(outc * 6.0, 2.0); }     // 8: bounce only, brightened
+  return outc;
+}
+
+// Direct light on a point from the port's streetlamps and headlight beams. n = 0 counts light from every side. Kept apart
+// from the light of the surroundings, so each light can get its own shadow test later.
+fn u2fx_lamp_light(wpos: vec3f, n: vec3f, i: u32) -> vec3f {
+  let L = U2V.lamps[i];
+  let to_l = L.pr.xyz - wpos;
+  let d = length(to_l);
+  let r = clamp(L.pr.w * 0.72, 10.0, 32.0);
+  if (d >= r || d < 0.2) { return vec3f(0.0); }
+  let l = to_l / d;
+  let att = (1.0 - smoothstep(r * 0.35, r, d)) / (1.0 + d * d * 0.015) * smoothstep(0.0, 0.35, l.z);      // shines down only
+  return L.cd.rgb * (att * select(saturate(dot(n, l) * 0.85 + 0.15), 1.0, dot(n, n) < 0.5));
+}
+// How far a light's colour is from ordinary lamp light (white to deep orange): 0 = ordinary, 1 = clearly blue, green, red...
+fn u2fx_coloured(c: vec3f) -> f32 {
+  let v = c / max(max(c.r, max(c.g, c.b)), 1e-4) - vec3f(1.0);
+  let warm = vec3f(0.0, -0.28, -0.58);
+  let deep = vec3f(0.0, -0.12, -0.42);                                     // on to the deep orange most of the game's lamps have
+  let a = length(v - warm * saturate(dot(v, warm) / dot(warm, warm)));
+  let b = length(v - warm - deep * saturate(dot(v - warm, deep) / dot(deep, deep)));
+  return smoothstep(0.12, 0.4, min(a, b)) * saturate(U2P.amb[2].w);
+}
+// Coloured pool of light the car stands in (the mod shops): rgb = its hue, brightest channel 1, w = how sure the script is
+fn u2fx_pool(p: vec3f) -> vec4f {
+  let m = max(p.r, max(p.g, p.b));
+  return vec4f(p / max(m, 1e-4), saturate(m));
+}
+// Paint of another colour swallows coloured light (a red lamp on teal paint goes black), while real clearcoat still shows it
+fn u2fx_show(paint: vec3f, coloured: f32) -> vec3f {
+  return mix(paint, vec3f(dot(paint, vec3f(0.299, 0.587, 0.114))), 0.55 * coloured);
+}
+fn u2fx_beam_light(wpos: vec3f, n: vec3f, i: u32) -> vec3f {
+  let B = U2V.beams[i];
+  let q = B.m * vec4f(wpos, 1.0);
+  if (q.w <= 0.35 || q.w >= 55.0) { return vec3f(0.0); }
+  let cone = 1.0 - smoothstep(0.45, 1.0, length(q.xy / q.w));
+  if (cone <= 0.0) { return vec3f(0.0); }
+  let l = normalize(B.org.xyz - wpos);
+  let att = cone / (1.0 + (q.w / 11.0) * (q.w / 11.0)) * (1.0 - smoothstep(32.0, 55.0, q.w));
+  return B.col.rgb * (att * select(saturate(dot(n, l)), 1.0, dot(n, n) < 0.5));
+}
+// Readings for the script, from a few of your car's pixels: 6 x 64 wide cubemap samples, light totals at the car's centre
+// and the light on its upward-facing panels
+fn u2fx_light_probe(n: vec3f, game: f32, ours: f32, level: f32) {
+  let px = vec2u(max(U2FX_FRAG, vec2f(0.0)));
+  if (!U2FX_HAS_FRAG || (px.x + px.y) % 5u != 0u) { return; }
+  let h = u2fx_scatter(px);
+  let k = h % 384u;
+  let lod = max(f32(textureNumLevels(tex0)) - 1.0, 0.0);
+  let t = min(2.0 * exp2(lod) / f32(textureDimensions(tex0, 0).x), 0.125);  // one texel, so four taps cover the cell
+  let u = (f32(k % 8u) + 0.5) / 4.0 - 1.0;
+  let v = (f32((k / 8u) % 8u) + 0.5) / 4.0 - 1.0;
+  let f = k / 64u;
+  let c = textureSampleLevel(tex0, smp0, u2fx_face(f, u - t, v - t), lod).rgb + textureSampleLevel(tex0, smp0, u2fx_face(f, u + t, v - t), lod).rgb
+    + textureSampleLevel(tex0, smp0, u2fx_face(f, u - t, v + t), lod).rgb + textureSampleLevel(tex0, smp0, u2fx_face(f, u + t, v + t), lod).rgb;
+  u2fxProbe[11792u + k] = vec4f(c * 0.25, 1.0);
+  if (n.z > 0.8 && game > 0.0) { u2fxProbe[12192u + h % 64u] = vec4f(game, ours, level, U2V.misc.x + 1.0); }
+  if (h % 16u != 0u) { return; }
+  let at = U2V.carPos.xyz;
+  var a = vec3f(0.0);
+  var b = vec3f(0.0);
+  var near = 999.0;
+  var near_c = vec3f(0.0);
+  let nl = min(U2V.counts.w, 16u);
+  for (var i = 0u; i < nl; i++) {
+    a += u2fx_lamp_light(at, vec3f(0.0), i);
+    let dl = length(U2V.lamps[i].pr.xyz - at);
+    if (dl < near) { near = dl; near_c = U2V.lamps[i].cd.rgb; }
+  }
+  let nb = min(U2V.counts.z, 8u);
+  for (var i = 0u; i < nb; i++) { b += u2fx_beam_light(at, vec3f(0.0), i); }
+  u2fxProbe[12176u] = vec4f(a, f32(nl));
+  u2fxProbe[12177u] = vec4f(b, f32(nb));
+  u2fxProbe[12179u] = vec4f(near_c, 1.0);
+  u2fxProbe[12178u] = vec4f(near, U2V.env1.w, U2V.env0.w, U2V.misc.x + 1.0);
+}
+// Light on the road at another car, read from last frame's picture by CAR_LIGHT_WGSL and scaled to match the cubemap.
+// Cars without a reading get the typical road light of the last while. false = nothing known yet.
+struct U2fxCarLight { road: vec3f, pool: vec3f }
+fn u2fx_car_light(wpos: vec3f, res: ptr<function, U2fxCarLight>) -> bool {
+  let cal = u2fxProbe[12320u];
+  if (U2P.d.w < 0.5 || cal.w <= 0.0) { return false; }
+  (*res).road = vec3f(cal.w);
+  (*res).pool = vec3f(0.0);
+  var best = 5.0;
+  for (var i = 0u; i < 16u; i++) {
+    let b = 12256u + i * 4u;
+    let p = u2fxProbe[b];
+    if (p.w < 0.5 || abs(p.z - wpos.z) > 3.0) { continue; }
+    let d = length(p.xy - wpos.xy);
+    if (d >= best || (U2V.misc.x + 65537.0 - p.w) % 65536.0 > 60.0) { continue; }
+    best = d;
+    let q = u2fxProbe[b + 1u];
+    (*res).road = mix(vec3f(cal.w), q.rgb * cal.x, q.w);
+    (*res).pool = u2fxProbe[b + 2u].rgb * (q.w * U2P.amb[2].w);
+  }
+  return true;
+}
+// Paint light from the surroundings. The game gives cars nearly the same light everywhere, so in dark spots the paint is far
+// brighter than the road under it. Scale it by how bright the road and the side this panel faces are (U2P.amb), then add the
+// direct light.
+fn u2fx_relight(lit: vec3f, alb: vec3f, rel: vec3f, u4: vec4f, gn: vec3f) -> vec3f {
+  let X = U2P.x;
+  let m = psc(24u);
+  let is_vis = (u32(max(m.x, 0.0) + 0.25) & 1u) != 0u;
+  let is_lamp = (m.z > 5.5 && m.z < 7.5) || m.z > 12.5;                    // lamps make their own light
+  let dist = length(rel);
+  if (!is_vis || is_lamp || u2fx_in_garage() || U2P.a.x < -0.5 || dist < 0.02 || dist > 180.0) { return lit; }
+  let night = 1.0 - 0.85 * saturate(U2V.env0.w);
+  let n = vis_car_norm(u4, -rel / dist, gn);
+  let W = vec3f(0.299, 0.587, 0.114);
+  let own = U2V.carPos.w > 0.0 && length(rel - (U2V.carPos.xyz - U2V.cam.xyz)) < U2V.carPos.w * 1.25;
+  var cl: U2fxCarLight;
+  var other = false;
+  if (!own) { other = u2fx_car_light(rel + U2V.cam.xyz, &cl); }
+  let pool = u2fx_pool(select(vec3f(U2P.amb[3].w, U2P.amb[4].w, U2P.amb[5].w), cl.pool, other));
+  let pool_c = pool.rgb / max(dot(pool.rgb, W), 0.5);                      // its colour, without changing the brightness much
+  var k = vec3f(1.0);
+  var base = lit;
+  if (X.x > 0.0 && U2V.cubeX.w > 0.5 && U2P.amb[0].w > 0.5) {
+    let d = u2fx_to_cube(n);
+    let q = d * d;
+    let side = q.x * U2P.amb[select(0u, 1u, d.x < 0.0)].rgb + q.y * U2P.amb[select(2u, 3u, d.y < 0.0)].rgb + q.z * U2P.amb[select(4u, 5u, d.z < 0.0)].rgb;
+    var e = mix(side, U2P.amb[2].rgb, saturate(U2P.amb[1].w));             // +Y is the road
+    if (other) {                                                           // sides and sky: their usual share of the road's light
+      let cal = u2fxProbe[12320u];
+      e = cl.road * mix((q.x + q.z) * cal.y + q.y * select(1.0, cal.z, d.y < 0.0), 1.0, saturate(U2P.amb[1].w));
+    }
+    let c = u2fx_coloured(e);
+    let l = mix(dot(e, W), max(dot(e, W), 0.5 * max(e.r, max(e.g, e.b))), c);    // blue and red look dim by numbers alone
+    let tint = mix(mix(vec3f(1.0), e / max(l, 1e-3), mix(0.3, 0.85, c)), pool_c, 0.85 * pool.w);
+    let level = clamp(l / max(X.y, 0.01), X.w, 1.5);
+    k = mix(vec3f(1.0), tint * level, saturate(X.x) * night);
+    base = u2fx_show(lit, max(c, pool.w) * saturate(X.x) * night);
+  }
+  var add = vec3f(0.0);
+  if (X.z > 0.0) {
+    let wpos = rel + U2V.cam.xyz;
+    let nl = min(U2V.counts.w, 16u);
+    for (var i = 0u; i < nl; i++) { add += u2fx_lamp_light(wpos, n, i); }
+    // The game lists the shops' lamps as ordinary orange ones, so take the colour from the pool under them
+    add = mix(add, pool_c * dot(add, W), 0.85 * pool.w);
+    let nb = min(U2V.counts.z, 8u);
+    for (var i = 0u; i < nb; i++) {
+      let b = u2fx_beam_light(wpos, n, i);
+      if (dot(b, W) > 0.004) { add += b * (1.0 - u2fx_car_shadow(wpos, U2V.beams[i].org.xyz, 0.3) * U2P.glow[0].w); }
+    }
+    add *= X.z * night;
+  }
+  if (own && U2V.cubeX.w > 0.5) {
+    let d = u2fx_to_cube(n);
+    let q = d * d;
+    add += (q.x * U2P.glow[select(0u, 1u, d.x < 0.0)].rgb + q.y * U2P.glow[select(2u, 3u, d.y < 0.0)].rgb + q.z * U2P.glow[select(4u, 5u, d.z < 0.0)].rgb) * night;
+  }
+  let outc = base * k + u2fx_show(alb, max(u2fx_coloured(add), pool.w)) * add;
+  let al = dot(alb, W);
+  if (own) {
+    u2fx_light_probe(n, select(0.0, dot(lit, W) / max(al, 0.01), al > 0.05), dot(outc, W) / max(al, 0.01), dot(k, W));
+  }
+  if (u2fx_view(17.0)) { U2FX_VIEW = k * 0.5 + add; }                       // 17: mid grey = the game's own brightness
   return outc;
 }
 
@@ -544,66 +871,143 @@ fn u2fx_highlights(rel: vec3f, n: vec3f, gloss: f32) -> vec3f {
     }
   }
   let outc = acc * (K.x * gloss);
-  if (U2P.d.x > 6.5 && U2P.d.x < 7.5) { U2FX_DBG = vec4f(outc * 2.0, 2.0); }   // 7: highlights only
+  if (u2fx_view(7.0)) { U2FX_DBG = vec4f(outc * 2.0, 2.0); }   // 7: highlights only
   return outc;
 }
 
-var<private> U2FX_PC: f32;   // parallax status for debug 10: 1 applied, 2 no basis, 3 basis mismatch, 0 off
-fn u2fx_cube_dir(w: vec3f) -> vec3f { return vec3f(dot(w, U2V.cubeX.xyz), dot(w, U2V.cubeY.xyz), dot(w, U2V.cubeZ.xyz)); }
-// Trace the reflection ray against a proxy of the surroundings (sphere + ground plane around the
-// cubemap's capture point) and return the cubemap direction toward where it lands.
-fn u2fx_parallax(rel: vec3f, rw: vec3f, r_dir: vec3f, rw_ref: vec3f, in_garage: bool) -> vec4f {
+var<private> U2FX_VIEW: vec3f;   // colour for debug 10 (cubemap direction check) and 15 (cubemap only)
+var<private> U2FX_RW: vec3f;     // clearcoat reflection direction including waves and orange peel
+var<private> U2FX_SLOD: f32 = -1.0;   // >= 0: blur level for the next SSR trace instead of ssr.lod
+// The car's cubemap is fixed to the car: +X looks out of its right side, +Y down and +Z ahead (measured by lining captures of
+// it up with the screen). The port publishes the car's right, back and up as cubeX/Y/Z. The game itself reads the picture
+// with camera-space directions, so its own reflections are only right with the camera straight behind the car.
+fn u2fx_to_view(w: vec3f) -> vec3f { return (U2V.view * vec4f(w, 0.0)).xyz; }
+fn u2fx_from_view(v: vec3f) -> vec3f { return (vec4f(v, 0.0) * U2V.view).xyz; }
+fn u2fx_to_cube(w: vec3f) -> vec3f { return normalize(vec3f(dot(w, U2V.cubeX.xyz), -dot(w, U2V.cubeZ.xyz), -dot(w, U2V.cubeY.xyz))); }
+fn u2fx_from_cube(d: vec3f) -> vec3f { return normalize(U2V.cubeX.xyz * d.x - U2V.cubeZ.xyz * d.y - U2V.cubeY.xyz * d.z); }
+var<private> U2FX_REF: vec3f;    // the world direction whose picture the car shader's own cubemap lookup shows
+var<private> U2FX_RW0: vec3f;    // true mirror direction without waves or orange peel
+var<private> U2FX_FIT: f32;      // 1 = correction available here (not in the garage, or before the port knows the cubemap's axes)
+var<private> U2FX_FIT_ANG: f32;  // degrees this fragment's own direction is from the rule above, -1 = not checked
+fn u2fx_scatter(px: vec2u) -> u32 {                                        // random number per pixel, different every frame
+  var h = (px.x + px.y * 8192u + u32(max(U2V.misc.x, 0.0)) * 7919u) * 747796405u + 2891336453u;
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  return (h >> 22u) ^ h;
+}
+// Direction through point (u, v) of a cubemap face
+fn u2fx_face(f: u32, u: f32, v: f32) -> vec3f {
+  switch (f) {
+    case 0u: { return vec3f(1.0, -v, -u); }
+    case 1u: { return vec3f(-1.0, -v, u); }
+    case 2u: { return vec3f(u, 1.0, v); }
+    case 3u: { return vec3f(u, -1.0, -v); }
+    case 4u: { return vec3f(u, -v, 1.0); }
+    default: { return vec3f(-u, -v, -1.0); }
+  }
+}
+// For reports only (off unless one is being made): copies the cubemap's six faces at 32x32, the screen at 64x36 and the view
+// direction of each screen texel into our own buffer, so the two pictures can be lined up. Every car pixel fills one slot.
+fn u2fx_capture() {
+  let px = vec2u(max(U2FX_FRAG, vec2f(0.0)));
+  let k = u2fx_scatter(px) % 10768u;
+  var o = vec4f(0.0);
+  if (k < 6144u) {
+    let f = k / 1024u;
+    let u = (f32(k % 32u) + 0.5) / 16.0 - 1.0;
+    let v = (f32((k / 32u) % 32u) + 0.5) / 16.0 - 1.0;
+    let d = u2fx_face(f, u, v);
+    let lod = max(log2(f32(textureDimensions(tex0, 0).x) / 32.0), 0.0);
+    o = vec4f(textureSampleLevel(tex0, smp0, d, lod).rgb, 1.0);
+  } else if (k < 10752u) {
+    let i = (k - 6144u) % 2304u;
+    let uv = (vec2f(f32(i % 64u), f32(i / 64u)) + 0.5) / vec2f(64.0, 36.0);
+    if (k < 8448u) {
+      let lod = max(log2(f32(textureDimensions(u2fxPyr, 0).x) / 64.0), 0.0);
+      o = vec4f(textureSampleLevel(u2fxPyr, u2fxSmp, uv, lod).rgb, 1.0);
+    } else {
+      let q = mat4x4f(U2V.pad[8], U2V.pad[9], U2V.pad[10], U2V.pad[11]) * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.5, 1.0);   // clip -> world
+      o = vec4f(normalize(u2fx_to_view(q.xyz / q.w)), 1.0);
+    }
+  } else {
+    let i = k - 10752u;                                                    // which way things point, in view space
+    if (i == 0u) { o = vec4f(u2fx_to_view(U2V.cubeX.xyz), U2V.cubeX.w + 1.0); }
+    if (i == 1u) { o = vec4f(u2fx_to_view(U2V.cubeY.xyz), 1.0); }
+    if (i == 2u) { o = vec4f(u2fx_to_view(U2V.cubeZ.xyz), 1.0); }
+    if (i > 2u && i < 6u) { o = vec4f(U2V.view[i - 3u].xyz, 1.0); }        // world x, y, z
+    if (i == 6u) { o = vec4f(u2fx_to_view(U2V.carFwd.xyz), 1.0); }
+    if (i == 7u) { o = vec4f(f32(textureDimensions(tex0, 0).x), f32(textureNumLevels(tex0)), f32(textureDimensions(u2fxPyr, 0).x), 1.0); }
+  }
+  u2fxProbe[1024u + k] = o;
+}
+fn u2fx_measure(rel: vec3f, n: vec3f, rw: vec3f, r_dir: vec3f, in_garage: bool) {
+  U2FX_FIT = 0.0;
+  U2FX_FIT_ANG = -1.0;
+  U2FX_REF = rw;
+  U2FX_RW0 = rw;
+  if (in_garage || U2P.a.x < -0.5) { return; }
+  if (U2V.cubeX.w > 0.5) {
+    U2FX_FIT = 1.0;
+    U2FX_REF = u2fx_from_cube(r_dir);
+  }
+  if (!u2fx_view(10.0) && U2P.g.w < 0.5) { return; }                       // the rest is for the direction check and reports
+  let to_car = U2V.carPos.xyz - U2V.cam.xyz;
+  let own = U2V.carPos.w > 0.0 && length(rel - to_car) < U2V.carPos.w * 1.25;
+  if (own && U2P.g.w > 0.5) { u2fx_capture(); }
+  if (!own) { return; }                                                   // the check below needs the car's position
+  let ray = normalize(rel);
+  let car = normalize(to_car);
+  let px = vec2u(max(U2FX_FRAG, vec2f(0.0)));
+  if (U2FX_HAS_FRAG && px.x % 6u == 0u && px.y % 6u == 0u) {
+    let slot = ((px.x / 6u + (px.y / 6u) * 37u) % 256u) * 4u;
+    let id = f32(px.x + px.y * 4096u + 1u);
+    u2fxProbe[slot] = vec4f(u2fx_to_view(n), id);
+    u2fxProbe[slot + 1u] = vec4f(u2fx_to_view(ray), id);
+    u2fxProbe[slot + 2u] = vec4f(u2fx_to_view(car), id);
+    u2fxProbe[slot + 3u] = vec4f(r_dir, id);
+  }
+  // Mirrored back, the game's direction must lie in the plane through the camera, the car and this point
+  let side = cross(ray, car);
+  let e = reflect(normalize(u2fx_from_view(r_dir)), n);
+  U2FX_FIT_ANG = degrees(asin(clamp(abs(dot(e, side)) / max(length(side), 0.04), 0.0, 1.0)));
+}
+
+// Stand-in for the surroundings: flat road plus a round wall of radius proxyRadius, open to the sky, centred on the
+// cubemap's capture point. Returns the world direction from the capture point to where the ray from p lands.
+fn u2fx_proxy(rel: vec3f, rw: vec3f) -> vec3f {
   let N = U2P.n;
-  U2FX_PC = 0.0;
-  if (N.x <= 0.0 || in_garage || U2P.a.x < -0.5) { return vec4f(0.0); }
-  if (U2V.cubeX.w < 0.5) { U2FX_PC = 2.0; return vec4f(0.0); }
-  // Only trust the basis if it reproduces this shader's own cubemap direction
-  let chk = u2fx_cube_dir(rw_ref);
-  if (dot(chk, r_dir) < 0.95 * length(chk)) { U2FX_PC = 3.0; return vec4f(0.0); }
-  var c_rel = vec3f(0.0);                                                // capture point, camera-relative
-  if (N.w < 0.5 && U2V.carPos.w > 0.0) { c_rel = U2V.carPos.xyz - U2V.cam.xyz; }
-  let p = rel - c_rel;
-  var t = 1e9;
-  if (rw.z < -1e-3) { t = (-max(N.z, 0.0) - p.z) / rw.z; }                // ground plane below the capture point
-  let R = max(N.y, 1.0);
-  let b = dot(p, rw);
-  let disc = b * b - (dot(p, p) - R * R);
-  if (disc > 0.0) { t = min(t, -b + sqrt(disc)); }                       // sphere of radius R
-  if (!(t > 0.0) || t > 1e8) { return vec4f(0.0); }
-  let dw = normalize(mix(rw, normalize(p + rw * t), saturate(N.x)));
-  U2FX_PC = 1.0;
-  return vec4f(normalize(u2fx_cube_dir(dw)), 1.0);
+  let car = U2V.carPos.xyz - U2V.cam.xyz;
+  let has_car = U2V.carPos.w > 0.0;
+  let cam_mode = N.w > 0.5;
+  let c = select(vec3f(0.0), car, has_car && !cam_mode);                  // capture point, camera-relative
+  let gz = select(c.z, car.z, has_car) - max(N.z, 0.2);                   // road height
+  let R = max(N.y, 3.0);
+  var p = rel - c;
+  p.z = max(p.z, gz - c.z + 0.03);                                        // sills and bumpers never start below the road
+  let pl = length(p.xy);
+  p = vec3f(p.xy * min(1.0, 0.85 * R / max(pl, 1e-3)), p.z);              // cars far from the capture point stay inside the wall
+  var t = 1e4;
+  if (rw.z < -1e-4) { t = min(t, (gz - c.z - p.z) / rw.z); }
+  let a = dot(rw.xy, rw.xy);
+  if (a > 1e-6) {
+    let b = dot(p.xy, rw.xy);
+    t = min(t, (-b + sqrt(max(b * b - a * (dot(p.xy, p.xy) - R * R), 0.0))) / a);
+  }
+  return normalize(p + rw * max(t, 0.01));
+}
+// Where the clearcoat looks along mirror ray rw: the game's own picture at strength 0, otherwise a true mirror, moved from
+// "everything far away" toward the road and wall stand-in as strength goes to 1
+fn u2fx_look(rel: vec3f, rw: vec3f) -> vec3f {
+  let k = saturate(U2P.n.x) * U2FX_FIT;
+  if (k <= 0.0) { return normalize(U2FX_REF + rw - U2FX_RW0); }
+  return normalize(mix(rw, u2fx_proxy(rel, rw), k));
+}
+// Cubemap direction for the clearcoat (w = 0: leave the game's own)
+fn u2fx_parallax(rel: vec3f, rw: vec3f, r_dir: vec3f) -> vec4f {
+  if (U2P.n.x * U2FX_FIT <= 0.0) { return vec4f(0.0); }
+  return vec4f(u2fx_to_cube(u2fx_look(rel, rw)), 1.0);
 }
 
 // ---- Taillights with depth ----
-var<private> U2FX_VLOC: vec4f;   // view direction in car-local space (w = valid)
-var<private> U2FX_NLOC: vec3f;   // surface normal in car-local space (toward viewer)
-// Car rotation from screen derivatives: d(world) = R * d(local) for a rigid car, so R maps the
-// local tangent frame onto the world one; the view direction is then taken into local space.
-// Must be called in uniform control flow (uses derivatives).
-fn u2fx_local_view(rel: vec3f, lp: vec3f) {
-  let dWx = dpdx(rel);
-  let dWy = dpdy(rel);
-  let dLx = dpdx(lp);
-  let dLy = dpdy(lp);
-  let cl0 = cross(dLx, dLy);
-  let s = 1.0 / max(length(cl0), 1e-20);
-  let cl = cl0 * s;
-  let cw = cross(dWx, dWy) * s;
-  let det = dot(dLx, cross(dLy, cl));
-  U2FX_VLOC = vec4f(0.0);
-  if (abs(det) < 1e-16 || length(rel) < 0.01) { return; }
-  let r0 = cross(dLy, cl) / det;
-  let r1 = cross(cl, dLx) / det;
-  let r2 = cross(dLx, dLy) / det;
-  let vw = -normalize(rel);
-  let vl = r0 * dot(dWx, vw) + r1 * dot(dWy, vw) + r2 * dot(cw, vw);
-  let ll = length(vl);
-  if (!(ll > 1e-6)) { return; }
-  U2FX_VLOC = vec4f(vl / ll, 1.0);
-  U2FX_NLOC = cl * select(-1.0, 1.0, dot(cl, vl) >= 0.0);
-}
-
 // Wraps the port's lamp shading for taillights: splits its glow into running vs brake parts, then
 // re-shapes them as emitters set back behind the lens (parallax), aimed rearward (collimation),
 // hidden by the housing at grazing angles, with hot on-axis cores.
@@ -622,8 +1026,9 @@ fn u2fx_lamp(rel: vec3f, u0: vec4f, n: vec3f, rw: vec3f, c: vec3f, tex: vec3f, m
   let full = vis_car_lamp(c, tex, m, ndv, f5, lpos, day_k, in_garage, sb) + lens;
   let O = U2P.o;
   let Q = U2P.p;
+  let vl0 = u2fx_to_local(-normalize(rel));      // view direction in car-local space
   let is_tail = m.z < 6.5 || (m.z > 13.5 && m.z < 14.5);
-  if (O.x <= 0.0 || !is_tail || U2FX_VLOC.w < 0.5) { return full; }
+  if (O.x <= 0.0 || !is_tail || !U2FX_FRAME_OK || length(rel) < 0.01 || !(length(vl0) > 1e-6)) { return full; }
   let rev_leg = m.z < 6.5 && m.w >= 1.5;
   var m_nb = m;
   m_nb.w = select(0.0, 2.0, rev_leg);          // brake off (keeps the reverse-light flag)
@@ -634,8 +1039,8 @@ fn u2fx_lamp(rel: vec3f, u0: vec4f, n: vec3f, rw: vec3f, c: vec3f, tex: vec3f, m
   let tail_em = max(no_brake - unlit, vec3f(0.0));
   let brake_em = max(full - no_brake, vec3f(0.0));
 
-  let vl = U2FX_VLOC.xyz;
-  let nl = U2FX_NLOC;
+  let vl = normalize(vl0);
+  let nl = U2FX_LN * select(-1.0, 1.0, dot(U2FX_LN, vl) >= 0.0);        // surface normal, toward the viewer
   let B4 = U2P.q;
   let own = U2V.carPos.w > 0.0 && length(rel + U2V.cam.xyz - U2V.carPos.xyz) < U2V.carPos.w * 1.25;
   let bulb_mode = B4.x > 0.5 && (B4.z > 0.5 || own);
@@ -698,29 +1103,38 @@ fn u2fx_lamp(rel: vec3f, u0: vec4f, n: vec3f, rw: vec3f, c: vec3f, tex: vec3f, m
   let lum = dot(em, vec3f(0.299, 0.587, 0.114));
   em = em * vec3f(1.0, mix(0.55, 1.0, ax), mix(0.55, 1.0, ax));                       // off-axis: deeper red
   em = mix(em, vec3f(lum * 2.2, lum * 1.1, lum * 0.7), saturate(hot * Q.w));           // on-axis cores run hot
-  if (U2P.d.x > 10.5) { U2FX_DBG = vec4f(vec3f(pat * colm * wall) * vec3f(1.0, 0.6, 0.3), 2.0); }   // 11: lamp structure
+  if (u2fx_view(11.0)) { U2FX_DBG = vec4f(vec3f(pat * colm * wall) * vec3f(1.0, 0.6, 0.3), 2.0); }   // 11: lamp structure
   return unlit + em + lens;
 }
 
 // Entry point called in place of the port's clearcoat cubemap sample.
 fn u2fx_refl(rel: vec3f, rw: vec3f, r_dir: vec3f, n: vec3f, lpos: vec3f, lfw: f32, in_garage: bool, lod: f32) -> vec3f {
-  U2FX_BELOW = select(u2fx_below(rel, n), vec4f(0.0), in_garage);
   U2FX_LPOS = lpos;
   U2FX_LFW = lfw;
   let warp = u2fx_warp(lpos, lfw);
   let rw2 = normalize(rw + warp);
   var rd2 = normalize(r_dir + warp);
-  let pc = u2fx_parallax(rel, rw2, r_dir, rw, in_garage);
+  // The ground is only looked up for panels that face down enough to show it (bounce) or mirror it (horizon)
+  U2FX_BELOW = vec4f(0.0);
+  U2FX_NEON = vec3f(0.0);
+  if (!in_garage && (((U2P.j.x > 0.0 || U2P.y.x > 0.0) && n.z < 0.62) || (U2P.j.w > 0.0 && rw2.z < 0.08))) {
+    let road = u2fx_road_here(rel);
+    U2FX_BELOW = u2fx_below(rel, n, road);
+    if (U2P.y.x > 0.0 && n.z < 0.62) { U2FX_NEON = u2fx_neon(rel, n, road); }
+  }
+  u2fx_measure(rel, n, rw, r_dir, in_garage);
+  let pc = u2fx_parallax(rel, rw2, r_dir);
   if (pc.w > 0.5) { rd2 = pc.xyz; }
-  if (U2P.d.x > 9.5) {   // 10: parallax status
-    var pcol = vec3f(0.3);                                          // off / garage
-    if (U2FX_PC > 2.5) { pcol = vec3f(1.5, 0.0, 0.0); }             // red: basis doesn't match this cubemap
-    else if (U2FX_PC > 1.5) { pcol = vec3f(1.2, 1.2, 0.0); }        // yellow: port gave no basis
-    else if (U2FX_PC > 0.5) { pcol = vec3f(0.0, 1.2, 0.0); }        // green: corrected
-    U2FX_DBG = vec4f(pcol, 2.0);
+  U2FX_RW = rw2;
+  if (u2fx_view(10.0)) {   // 10: how well the car shader's own cubemap direction follows our rule
+    U2FX_VIEW = vec3f(0.25);                                                                // grey: other cars / garage
+    let ang = U2FX_FIT_ANG;                                                                 // green 0, yellow 20, red 60+ degrees
+    if (ang >= 0.0) { U2FX_VIEW = mix(mix(vec3f(0.0, 1.0, 0.1), vec3f(1.1, 1.0, 0.0), saturate(ang / 20.0)), vec3f(1.3, 0.0, 0.0), saturate((ang - 20.0) / 40.0)); }
   }
   let lodb = lod + U2FX_BLUR;
   var cube = textureSampleLevel(tex0, smp0, rd2, lodb).rgb;
+  if (u2fx_view(15.0)) { U2FX_VIEW = cube * 2.0; }   // 15: cubemap reflection only
+  if (u2fx_view(16.0)) { U2FX_VIEW = textureSampleLevel(tex0, smp0, u2fx_to_cube(normalize(rel)), 0.0).rgb * 2.0; }   // 16: see-through, the cubemap straight ahead
   let E = U2P.e;
   if (E.w > 0.0) {
     let top = f32(textureNumLevels(tex0)) - 1.0;
@@ -730,9 +1144,53 @@ fn u2fx_refl(rel: vec3f, rw: vec3f, r_dir: vec3f, n: vec3f, lpos: vec3f, lfw: f3
   return u2fx_ssr_mix(rel, rw2, in_garage, cube, n);
 }
 
-// Temporal reflection history. Pixels are matched between frames by the car-local point they show
-// (3x3 search), so it works for the chase-cam car, camera rotation and other cars without motion vectors.
+// Temporal reflection history. Each pixel finds where its own spot on the car was drawn last frame, so it works for
+// the chase-cam car, camera rotation and other cars without motion vectors.
+fn u2fx_hist_p(q: vec2f, dim: vec2f) -> vec4f {
+  if (any(q < vec2f(0.0)) || any(q >= dim)) { return vec4f(0.0); }
+  return textureLoad(u2fxHistInP, vec2i(q), 0);
+}
+// Last-frame pixel position of this car point (xy), z = 1 if found,
+// w = pixels between that and where a parked car's point would have been (how fast the car moves through the world)
+fn u2fx_hist_find(rel: vec3f, dim: vec2f) -> vec4f {
+  var q = U2FX_FRAG;
+  var P = u2fx_hist_p(q, dim);
+  var e = select(1e9, length(P.xyz - U2FX_LPOS), P.w > 0.0);
+  // Second guess: the car stood still and only the camera moved
+  var st = q;
+  let c = u2fx_prev_clip(rel);
+  if (c.w > 0.05) { st = u2fx_uv(c) * dim; }
+  let P2 = u2fx_hist_p(st, dim);
+  let e2 = select(1e9, length(P2.xyz - U2FX_LPOS), P2.w > 0.0);
+  if (e2 < e) { q = st; P = P2; e = e2; }
+  if (e > 1e8) { return vec4f(0.0); }
+  // Step toward the matching point, using how car-local position changes per pixel here
+  let a = dot(U2FX_LDX, U2FX_LDX);
+  let b = dot(U2FX_LDX, U2FX_LDY);
+  let d = dot(U2FX_LDY, U2FX_LDY);
+  let det = a * d - b * b;
+  if (det < 1e-4 * a * d || det <= 0.0) { return vec4f(0.0); }
+  for (var k = 0; k < 3; k++) {
+    let m = U2FX_LPOS - P.xyz;
+    let r = vec2f(dot(U2FX_LDX, m), dot(U2FX_LDY, m));
+    let dq = clamp(vec2f(d * r.x - b * r.y, a * r.y - b * r.x) / det, vec2f(-64.0), vec2f(64.0));
+    q = floor(q) + vec2f(0.5) + dq;
+    P = u2fx_hist_p(q, dim);
+    if (P.w <= 0.0) { break; }
+    if (dot(dq, dq) < 0.3) { break; }
+  }
+  return vec4f(q, 1.0, length(q - st));
+}
+// One history texel as (rgb * confidence, confidence), or w2 = 0 if it shows some other part of the car
+fn u2fx_hist_tap(t: vec2f, dim: vec2f, tol: f32) -> array<vec4f, 2> {
+  let P = u2fx_hist_p(t, dim);
+  if (P.w <= 0.0 || length(P.xyz - U2FX_LPOS) > tol) { return array<vec4f, 2>(vec4f(0.0), vec4f(0.0)); }
+  let H = textureLoad(u2fxHistInC, vec2i(t), 0);
+  return array<vec4f, 2>(vec4f(H.rgb * H.a, H.a), vec4f(1.0));
+}
 // Returns (reflection rgb, confidence). Writes this frame's result for next frame.
+// Confidence itself rises and falls gradually, and what SSR has lost spreads out a little every frame, so leftovers
+// melt away instead of keeping the ragged outline of the last hit. The faster things move, the sooner they go.
 fn u2fx_history(rel: vec3f, col_in: vec3f, conf_in: f32) -> vec4f {
   let M = U2P.m;
   let od = textureDimensions(u2fxHistOutC);
@@ -740,37 +1198,56 @@ fn u2fx_history(rel: vec3f, col_in: vec3f, conf_in: f32) -> vec4f {
   let can_write = U2FX_HAS_FRAG && od.x >= 2u && all(px >= vec2i(0)) && all(px < vec2i(od));
   var col = col_in;
   var conf = conf_in;
-  var state = select(1.0, 0.0, conf_in > 0.001);   // 0 miss/no history, 1 hit/no history, 2 hit+history, 3 history fill
+  var state = select(1.0, 0.0, conf_in > 0.001);   // 0 hit/no history, 1 miss/no history, 2 hit+history, 3 history fill
   let dist = length(rel);
   if (M.x > 0.5 && can_write) {
-    let idim = vec2i(textureDimensions(u2fxHistInP));
-    if (idim.x == i32(od.x) && idim.y == i32(od.y)) {
-      let tol = M.w + U2FX_LFW * 2.0;
-      var best = 1e9;
-      var bp = vec2i(-1);
-      for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-          let q = clamp(px + vec2i(dx, dy), vec2i(0), idim - vec2i(1));
-          let P = textureLoad(u2fxHistInP, q, 0);
-          if (P.w <= 0.0) { continue; }
-          let e = length(P.xyz - U2FX_LPOS);
-          if (e < tol && abs(P.w - dist) < 0.05 * dist + 0.05 && e < best) { best = e; bp = q; }
+    let idim = textureDimensions(u2fxHistInP);
+    let dim = vec2f(idim);
+    if (idim.x == od.x && idim.y == od.y) {
+      let F = u2fx_hist_find(rel, dim);
+      if (F.z > 0.5) {
+        let tol = M.w + U2FX_LFW * 2.0;
+        let b0 = floor(F.xy - vec2f(0.5));
+        let fr = F.xy - vec2f(0.5) - b0;
+        var acc = vec4f(0.0);
+        var ws = 0.0;
+        for (var k = 0; k < 4; k++) {
+          let o = vec2f(f32(k & 1), f32(k >> 1u));
+          let w2 = mix(vec2f(1.0) - fr, fr, o);
+          let T = u2fx_hist_tap(b0 + o + vec2f(0.5), dim, tol);
+          let w = w2.x * w2.y * T[1].x;
+          acc += T[0] * w;
+          ws += w;
         }
-      }
-      if (bp.x >= 0) {
-        let H = textureLoad(u2fxHistInC, bp, 0);
-        let hconf = H.a * exp(-clamp(U2V.padHdr.z, 0.002, 0.1) / max(M.y, 0.01));
-        if (conf_in > 0.001) {
-          // Follow faster when the reflection really changed, smooth when it's just noise
-          let diff = length(col_in - H.rgb) / (length(col_in) + length(H.rgb) + 0.05);
-          let a = clamp(M.z + diff * 0.8, M.z, 1.0);
-          col = mix(H.rgb, col_in, a);
-          conf = max(conf_in, mix(hconf, conf_in, a));
-          state = 2.0;
-        } else if (hconf > 0.01) {
-          col = H.rgb;
-          conf = hconf;
-          state = 3.0;
+        if (ws > 0.05) {
+          let H = acc / ws;
+          // Neighbourhood average, a couple of pixels wide
+          let r = max(dim.y / 720.0, 1.0);
+          var soft = H * 2.0;
+          var sw = 2.0;
+          for (var k = 0; k < 4; k++) {
+            let o = select(vec2f(0.0, r), vec2f(r, 0.0), k < 2) * select(-1.0, 1.0, (k & 1) == 0);
+            let T = u2fx_hist_tap(F.xy + o, dim, tol + U2FX_LFW * r * 1.5);
+            soft += T[0];
+            sw += T[1].x;
+          }
+          soft /= sw;
+          let dt = clamp(U2V.padHdr.z, 0.002, 0.1);
+          let mv = max(length(F.xy - U2FX_FRAG), F.w) / (dim.y * dt);               // screen heights per second
+          let hrgb = H.rgb / max(H.a, 1e-3);
+          if (conf_in > 0.001) {
+            // Follow faster when the reflection really changed, smooth when it's just noise
+            let diff = length(col_in - hrgb) / (length(col_in) + length(hrgb) + 0.05);
+            let a = clamp(max(M.z + diff * 0.8 + mv * 0.1, 1.0 - H.a), M.z, 1.0);
+            col = mix(hrgb, col_in, a);
+            conf = mix(soft.a, conf_in, clamp(M.z + mv * 0.1, 0.1, 0.7));
+            state = 2.0;
+          } else {
+            conf = soft.a * exp(-dt * (1.0 + min(mv * 3.0, 5.0)) / max(M.y, 0.001));
+            conf = select(0.0, conf, conf > 0.004);
+            col = soft.rgb / max(soft.a, 1e-3);
+            if (conf > 0.0) { state = 3.0; } else { col = col_in; }
+          }
         }
       }
     }
@@ -779,9 +1256,9 @@ fn u2fx_history(rel: vec3f, col_in: vec3f, conf_in: f32) -> vec4f {
     textureStore(u2fxHistOutC, px, vec4f(min(col, vec3f(64.0)), saturate(conf)));
     textureStore(u2fxHistOutP, px, vec4f(U2FX_LPOS, dist));
   }
-  if (U2P.d.x > 8.5) {   // 9: grey = miss, green = hit (no history yet), cyan = hit smoothed by history, orange = miss filled by history
+  if (u2fx_view(9.0)) {   // 9: grey = miss, green = hit (no history yet), cyan = hit smoothed by history, orange = miss filled by history
     var dc = vec3f(0.15);
-    if (state > 2.5) { dc = vec3f(1.6, 0.6, 0.0); } else if (state > 1.5) { dc = vec3f(0.0, 1.2, 1.2); } else if (state > 0.5) { dc = vec3f(0.0, 1.2, 0.0); }
+    if (state > 2.5) { dc = mix(dc, vec3f(1.6, 0.6, 0.0), saturate(conf)); } else if (state > 1.5) { dc = vec3f(0.0, 1.2, 1.2); } else if (state < 0.5) { dc = vec3f(0.0, 1.2, 0.0); }
     U2FX_DBG = vec4f(dc, 2.0);
   }
   return vec4f(col, conf);
@@ -796,17 +1273,18 @@ fn u2fx_ssr_mix(rel: vec3f, rdir: vec3f, in_garage: bool, cube_in: vec3f, n: vec
     let ground = mix(vec3f(0.010, 0.012, 0.016), U2FX_BELOW.rgb * 0.7, saturate(U2FX_BELOW.w));
     cube = mix(cube, ground, saturate(occl));
   }
-  let r = u2fx_ssr_core(rel, rdir, in_garage, cube);
-  if (U2P.d.x > 2.5 && U2P.d.x < 3.5) { U2FX_DBG = vec4f(u2fx_depth_dbg(rel), 1.0); return r.rgb; }
-  // r.w: -1 skipped by rule, -2 no depth/colour resources, 0 miss, >0 hit confidence
-  if (r.w < -1.75)      { U2FX_DBG = vec4f(1.5, 0.0, 0.0, 1.0); }                // red: no captured depth/colour (placeholder bound)
-  else if (r.w < -1.45) { U2FX_DBG = vec4f(0.5, 0.5, 0.5, 1.0); }                // grey: car too far from camera
-  else if (r.w < -1.35) { U2FX_DBG = vec4f(0.0, 1.2, 0.0, 1.0); }                // green: camera cut this frame
-  else if (r.w < -1.25) { U2FX_DBG = vec4f(1.5, 0.6, 0.0, 1.0); }                // orange: garage / studio
-  else if (r.w < -1.15) { U2FX_DBG = vec4f(1.2, 1.2, 0.0, 1.0); }                // yellow: port says "not in world"
-  else if (r.w < -0.5)  { U2FX_DBG = vec4f(1.2, 1.2, 1.2, 1.0); }                // white: SSR switched off (enabled: 0)
-  else if (r.w <= 0.0) { U2FX_DBG = vec4f(0.0, 1.0, 1.0, 1.0); }                 // cyan
-  else                 { U2FX_DBG = vec4f(mix(vec3f(0.0, 1.0, 1.0), vec3f(2.0, 0.0, 2.0), saturate(r.w * 4.0)), 1.0); } // magenta
+  let r = u2fx_ssr_core(rel, rdir, in_garage, cube, 1.0);
+  if (u2fx_view(3.0)) { U2FX_DBG = vec4f(u2fx_depth_dbg(rel), 1.0); return r.rgb; }
+  if (u2fx_view(1.0)) {   // r.w: -1 skipped by rule, -2 no depth/colour resources, 0 miss, >0 hit confidence
+    var c = mix(vec3f(0.0, 1.0, 1.0), vec3f(2.0, 0.0, 2.0), saturate(r.w * 4.0));  // cyan miss, magenta hit
+    if (r.w < -1.75)      { c = vec3f(1.5, 0.0, 0.0); }                // red: no captured depth/colour (placeholder bound)
+    else if (r.w < -1.45) { c = vec3f(0.5); }                          // grey: car too far from camera
+    else if (r.w < -1.35) { c = vec3f(0.0, 1.2, 0.0); }                // green: camera cut this frame
+    else if (r.w < -1.25) { c = vec3f(1.5, 0.6, 0.0); }                // orange: garage / studio
+    else if (r.w < -1.15) { c = vec3f(1.2, 1.2, 0.0); }                // yellow: port says "not in world"
+    else if (r.w < -0.5)  { c = vec3f(1.2); }                          // white: SSR switched off (enabled: 0)
+    U2FX_DBG = vec4f(c, 1.0);
+  }
   var col = r.rgb;
   var conf = max(r.w, 0.0);
   if (r.w >= 0.0) {                 // SSR actually ran this frame: combine with history
@@ -814,11 +1292,12 @@ fn u2fx_ssr_mix(rel: vec3f, rdir: vec3f, in_garage: bool, cube_in: vec3f, n: vec
     col = h.rgb;
     conf = h.w;
   }
+  if (u2fx_view(18.0)) { U2FX_DBG = vec4f(col * saturate(conf), 2.0); }          // 18: only what came from the screen, black = cubemap
   let mixed = mix(cube, col, saturate(conf));
   return select(mixed * max(U2P.d.z, 0.0), mixed, in_garage);  // reflGain
 }
 
-fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f {
+fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f, share: f32) -> vec4f {
   let A = U2P.a; let B = U2P.b; let C = U2P.c;
   if (A.x < -0.5) { return vec4f(cube, -2.0); }               // placeholder bind group
   if (A.x < 0.5) { return vec4f(cube, -1.1); }
@@ -834,7 +1313,7 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   let hdim = vec2f(hdim_u);
   let hmax = vec2i(hdim_u) - vec2i(1);
 
-  let steps = clamp(i32(B.y), 4, 48);
+  let steps = clamp(i32(B.y * share), 4, 48);
   let max_d = B.x;
   let jit = mix(0.5, fract(sin(dot(rel, vec3f(12.9898, 78.233, 37.719))) * 43758.5453), saturate(C.w));  // 0 = no per-pixel noise
   let car = U2V.carPos;
@@ -881,11 +1360,282 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   let face_f = 1.0 - smoothstep(0.25, 0.75, toward);
   let conf = saturate(saturate(edge * far_f * face_f) * A.y);  // strength >1 = confidence boost, never extrapolates
 
-  let slod = C.x + U2FX_BLUR;
+  let slod = select(C.x + U2FX_BLUR, U2FX_SLOD, U2FX_SLOD >= 0.0);
   let raw = (textureSampleLevel(u2fxPyr, u2fxSmp, huv, slod).rgb + u2fx_scatter_pyr(huv, slod)) * A.z;
   let ok = all(raw == raw) && all(raw >= vec3f(0.0));
   let col = min(select(cube, raw, ok), vec3f(C.y));
   return vec4f(col, max(conf, 1e-4));   // raw SSR colour + confidence; blended with history/cubemap by the caller
+}
+// ---- Rain droplets on the body ----
+// Drops live on the car's own surface: each pixel's car-local point is projected along the panel's main
+// axis, and every grid cell there holds at most one drop with its own size, shape and life cycle.
+var<private> U2FX_W2L: mat3x3f;   // columns: world tangent frame (dWx, dWy, normal)
+var<private> U2FX_L2W: mat3x3f;   // columns: matching reciprocal car-local frame
+var<private> U2FX_LN: vec3f;       // car-local face normal, either side
+var<private> U2FX_REL: vec3f;      // camera-relative position of this fragment
+var<private> U2FX_FRAME_OK: bool;
+var<private> U2FX_LDX: vec3f;     // car-local step to the next pixel right / down
+var<private> U2FX_LDY: vec3f;
+// Car rotation from screen derivatives: d(world) = R * d(local) for a rigid car, so R maps the local tangent frame onto
+// the world one. Shared by the droplets, the taillights and the reflection history. Must be called in uniform control flow.
+fn u2fx_frame(rel: vec3f, lp: vec3f) {
+  let dWx = dpdx(rel);
+  let dWy = dpdy(rel);
+  let dLx = dpdx(lp);
+  let dLy = dpdy(lp);
+  let cl0 = cross(dLx, dLy);
+  let s = 1.0 / max(length(cl0), 1e-20);
+  let cl = cl0 * s;
+  let det = dot(dLx, cross(dLy, cl));
+  U2FX_REL = rel;
+  U2FX_LDX = dLx;
+  U2FX_LDY = dLy;
+  U2FX_LN = cl;
+  U2FX_FRAME_OK = abs(det) > 1e-16;
+  if (!U2FX_FRAME_OK) { return; }
+  U2FX_W2L = mat3x3f(dWx, dWy, cross(dWx, dWy) * s);
+  U2FX_L2W = mat3x3f(cross(dLy, cl) / det, cross(cl, dLx) / det, cl0 / det);
+}
+fn u2fx_to_local(w: vec3f) -> vec3f { return U2FX_L2W * (w * U2FX_W2L); }
+fn u2fx_to_world(l: vec3f) -> vec3f { return U2FX_W2L * (l * U2FX_L2W); }
+
+// Drop layers return xy = direction from the drop's centre (length 0 at the middle, 1 at the rim), z = coverage.
+// Coverage follows the pixel's real footprint on the panel (J = car-local steps to the neighbouring pixels, xy and zw),
+// so a panel seen at a shallow angle only softens drops in the squashed direction. Drops smaller than a pixel are
+// spread over it and dimmed by the area they really cover instead of being cut off.
+// Returns (0 centre .. 1 rim, coverage).
+fn u2fx_cover(d: vec2f, R: f32, J: vec4f) -> vec2f {
+  if (R < 1e-5) { return vec2f(9.0, 0.0); }
+  let c = 0.3;
+  let R2 = R * R;
+  let a = R2 + c * (J.x * J.x + J.z * J.z);
+  let b = c * (J.x * J.y + J.z * J.w);
+  let e = R2 + c * (J.y * J.y + J.w * J.w);
+  let det = max(a * e - b * b, 1e-20);
+  let rho = sqrt(max((e * d.x * d.x - 2.0 * b * d.x * d.y + a * d.y * d.y) / det, 0.0));
+  let g = d / max(length(d), 1e-7);
+  let foot = length(vec2f(dot(g, J.xy), dot(g, J.zw)));                       // pixel size toward the rim
+  let aa = clamp(foot / R, 0.05, 0.9);
+  let area = pow(R2 / sqrt(det), 1.0 / clamp(U2P.w.w, 0.25, 6.0));
+  return vec2f(rho, (1.0 - smoothstep(1.0 - aa, 1.0 + aa * 0.4, rho)) * area);
+}
+// Same for a thin line: x = distance across it, w = half width
+fn u2fx_cover_line(x: f32, w: f32, J: vec4f) -> f32 {
+  let f2 = 0.3 * (J.y * J.y + J.w * J.w);
+  let we = sqrt(w * w + f2);
+  let aa = clamp(sqrt(f2 * 3.3) / max(w, 1e-5), 0.05, 0.9);
+  return (1.0 - smoothstep(1.0 - aa, 1.0 + aa * 0.4, abs(x) / max(we, 1e-6))) * pow(w / max(we, 1e-6), 1.0 / clamp(U2P.w.w, 0.25, 6.0));
+}
+// Resting beads. Each cell's drop lands, sits, dries up, and comes back somewhere else in the cell.
+// Drops may sit anywhere in their cell (so the four nearest cells are checked) and every layer's cells are
+// turned to a different angle; together that leaves no rows or columns to see.
+fn u2fx_beads(p_in: vec2f, cell: f32, seed: f32, dens: f32, t: f32, J_in: vec4f, rmax: f32) -> vec3f {
+  // Only give up on a layer once its grid cells shrink to about a pixel
+  let grid = 1.0 - smoothstep(0.45, 1.0, sqrt(max(dot(J_in.xy, J_in.xy), dot(J_in.zw, J_in.zw))) / cell);
+  if (dens <= 0.0 || grid <= 0.0) { return vec3f(0.0); }
+  let ca = cos(seed * 2.4 + 0.5);
+  let sa = sin(seed * 2.4 + 0.5);
+  let rot = mat2x2f(ca, sa, -sa, ca);
+  let J = vec4f(rot * J_in.xy, rot * J_in.zw);
+  let q = rot * p_in / cell;
+  let id0 = floor(q - vec2f(0.5));
+  let shrink = min(1.0, rmax / cell);
+  var o = vec3f(0.0);
+  for (var c = 0; c < 4; c++) {
+    let id = id0 + vec2f(f32(c & 1), f32(c >> 1u));
+    let r = u2fx_hash3(vec3f(id, seed));
+    let cy = t / mix(9.0, 28.0, r.x) + r.y * 7.0;
+    let ci = floor(cy);
+    let ph = cy - ci;
+    let h = u2fx_hash3(vec3f(id + vec2f(37.0, 91.0), seed + 11.0 + ci));
+    if (h.x >= dens) { continue; }
+    let d = q - id - vec2f(h.z, fract(h.x * 57.31 + h.y * 13.7));
+    let life = smoothstep(0.0, 0.015, ph) * (1.0 - smoothstep(0.85, 1.0, ph));
+    let splash = 1.0 + 0.35 * exp(-ph * 90.0);                                // flattens for a moment as it lands
+    let rad = mix(0.13, 0.33, h.y * h.y) * life * smoothstep(0.0, 0.12, dens - h.x);
+    if (rad <= 0.01) { continue; }
+    let a = h.z * 40.0;                                                       // slightly uneven outline
+    let e = vec2f(dot(d, vec2f(cos(a), sin(a))), dot(d, vec2f(-sin(a), cos(a))));
+    let k = 1.0 + 0.45 * r.z;
+    let uneven = length(e * vec2f(k, 1.0 / sqrt(k))) / max(length(e), 1e-5);
+    let cv = u2fx_cover(d * uneven * cell, rad * min(splash, 1.2) * cell * shrink, J);
+    if (cv.y > o.z) { o = vec3f(d / max(length(d), 1e-5) * min(cv.x, 1.0), cv.y); }
+  }
+  return vec3f(o.xy * rot, o.z * grid);
+}
+// Running drops: s = distance along the flow, x = across it. A head slides in stops and starts along a
+// wandering path and leaves a thinning wet track with small beads in it.
+fn u2fx_runner(s: f32, x: f32, W: f32, H: f32, T: f32, seed: f32, amt: f32, t: f32, J: vec4f, size: f32) -> vec3f {
+  if (amt <= 0.0) { return vec3f(0.0); }
+  let col = floor(x / W);
+  let s2 = s / H + u2fx_hash3(vec3f(col, seed, 3.0)).x;                       // neighbouring lanes start at different heights
+  let seg = floor(s2);
+  let u = s2 - seg;
+  let r = u2fx_hash3(vec3f(col, seg, seed));
+  let cy = t / (T * mix(0.7, 1.5, r.x)) + r.y * 9.0;
+  let ci = floor(cy);
+  let ph = cy - ci;
+  let h = u2fx_hash3(vec3f(col + 17.0, seg + 5.0, seed + 7.0 + ci));
+  if (h.x >= amt) { return vec3f(0.0); }
+  let run = saturate(ph / 0.7);
+  let head = mix(0.08, 0.92, run - 0.03 * sin(run * 25.1327));
+  let fade = smoothstep(0.0, 0.04, ph) * (1.0 - smoothstep(0.7, 1.0, ph)) * smoothstep(0.0, 0.1, amt - h.x);
+  let path = 0.5 + (h.z - 0.5) * 0.36 + 0.09 * sin(u * 9.0 + h.y * 6.28) + 0.035 * sin(u * 23.0 + h.z * 6.28);
+  let dx = (x / W - col - path) * W;
+  let ds = (u - head) * H;
+  let R = min(mix(0.0034, 0.0058, h.y) * size, W * 0.24) * fade;
+  if (R < 1e-4) { return vec3f(0.0); }
+  let e = vec2f(ds / select(1.15, 2.0, ds < 0.0), dx);
+  let cv = u2fx_cover(e, R, J);
+  var o = vec3f(e / max(length(e), 1e-6) * min(cv.x, 1.0), cv.y);
+  if (ds < 0.0) {
+    let back = saturate(-ds / (0.65 * H));
+    let tw = R * mix(0.55, 0.12, back);
+    let tr = u2fx_cover_line(dx, tw, J) * (1.0 - smoothstep(0.35, 1.0, back)) * 0.8;
+    if (tr > o.z) { o = vec3f(0.0, clamp(dx / max(tw, 1e-5), -1.0, 1.0) * 0.7, tr); }
+    let step = max(R * 2.6, 0.006);
+    let bi = floor(s / step);
+    let br = u2fx_hash3(vec3f(col, bi, seed + 23.0 + ci));
+    let bR = R * mix(0.18, 0.5, br.x) * (1.0 - 0.7 * back) * u2fx_on(br.y, 0.6);
+    let bd = vec2f((s / step - bi - 0.5 - (br.x - 0.5) * 0.5) * step, dx + (br.z - 0.5) * R * 0.9);
+    let bc = u2fx_cover(bd, bR, J);
+    if (bc.y > o.z) { o = vec3f(bd / max(length(bd), 1e-6) * min(bc.x, 1.0), bc.y); }
+  }
+  return o;
+}
+// A runner lane heading in any direction on the panel (dir = unit flow direction in panel axes)
+fn u2fx_run_dir(p: vec2f, dir: vec2f, W: f32, H: f32, T: f32, seed: f32, amt: f32, t: f32, J: vec4f, size: f32) -> vec3f {
+  if (amt <= 0.0) { return vec3f(0.0); }
+  let ac = vec2f(-dir.y, dir.x);
+  let o = u2fx_runner(dot(p, dir), dot(p, ac), W, H, T, seed, amt, t,
+                      vec4f(dot(J.xy, dir), dot(J.xy, ac), dot(J.zw, dir), dot(J.zw, ac)), size);
+  return vec3f(dir * o.x + ac * o.y, o.z);
+}
+fn u2fx_on(x: f32, k: f32) -> f32 { return select(0.0, 1.0, x < k); }
+fn u2fx_top(a: vec3f, b: vec3f) -> vec3f { return select(a, b, b.z > a.z); }
+
+// Driving speed in m/s. Your own car uses the port's per-frame speed; the per-car slot its bead effect reads can stay
+// at an old value for a long time (e.g. after stopping), so it is only the fallback for other cars.
+fn u2fx_speed(rel: vec3f) -> f32 {
+  let now = clamp(abs(U2V.env1.w), 0.0, 120.0);
+  let C = U2V.carPos;
+  if (C.w <= 0.0 || length(rel + U2V.cam.xyz - C.xyz) < C.w * 1.6 + now * 0.03) { return now; }
+  return clamp(select(0.0, psc(39u).x, psc(32u).w <= 0.001), 0.0, 90.0);
+}
+// Shades the drops over an already lit surface colour (paint or window).
+fn u2fx_drops(col: vec3f, tint: vec3f, rel: vec3f, v: vec3f, n: vec3f, rw: vec3f, r_dir: vec3f, lpos: vec3f, lfw: f32, wet: f32, amount: f32, glass: bool) -> vec3f {
+  let P = U2P.t;
+  let Q = U2P.u;
+  let dbg = u2fx_view(13.0);
+  if (dbg) { U2FX_DBG = vec4f(col * 0.08, 3.0); }
+  let water = max(smoothstep(0.03, 0.45, wet), saturate(U2P.w.x)) * saturate(amount);
+  if (P.x < 0.5 || water <= 0.01 || !U2FX_FRAME_OK) { return col; }
+  let nl = normalize(u2fx_to_local(n));
+  let shelter = smoothstep(-0.55, -0.15, nl.z);                               // undersides stay dry
+  if (shelter <= 0.0) { return col; }
+  let size = clamp(P.y, 0.2, 5.0);
+  let px = max(sqrt(length(cross(U2FX_LDX, U2FX_LDY))), 1e-6);              // pixel size on the panel, averaged over directions
+  let base = 0.010 * size;
+  // Growth: drops may get bigger with distance, up to the allowed amount
+  let far = clamp(Q.w, 0.0, 4.0);
+  let grow = min(max(log2(px / (base * 0.22)), 0.0), far);
+  // Spacing: once the grid gets too fine for the pixels, use wider cells but keep the drops their allowed size
+  let pmaj = sqrt(max(dot(U2FX_LDX, U2FX_LDX), dot(U2FX_LDY, U2FX_LDY)));
+  let L = clamp(max(grow, log2(max(pmaj, 1e-6) * 3.0 / base)), 0.0, 8.0);
+  let rmax = base * exp2(grow + 1.0);
+  let k0 = floor(L);
+  let fr = L - k0;
+  // Same smooth noise as the orange peel, at two sizes: drops gather in some spots and leave others nearly bare
+  let clump = u2fx_vnoise3(lpos * 7.0 + vec3f(2.7, 9.1, 5.3)).x * 0.55 + u2fx_vnoise3(lpos * 23.0 + vec3f(8.3, 1.9, 6.7)).y * 0.45;
+  let dens = clamp(P.z, 0.0, 3.0) * water * shelter * 0.9 * clamp(1.0 + 1.1 * clump, 0.15, 2.0);
+  let run = clamp(Q.y, 0.0, 3.0) * water * shelter;
+  let tb = U2P.w.z;
+  let tr = tb * max(Q.z, 0.0);
+  let spd = u2fx_speed(rel);
+  let wind = spd * clamp(U2P.i.y, 0.0, 4.0);
+  let air = smoothstep(5.0, 28.0, wind);
+  // On the sides gravity and airflow add up: the lean grows with speed squared, 45 degrees at about 50 km/h.
+  // Each drop keeps the heading it started with; as the speed changes, drops on the next heading take over.
+  let lean = min(atan((wind / 14.0) * (wind / 14.0)) / 0.371, 4.0);
+  let rs = size * exp2(grow * 0.7);
+
+  var best = vec3f(0.0);
+  var bu = vec3f(1.0, 0.0, 0.0);
+  var bv = vec3f(0.0, 1.0, 0.0);
+  var w3 = nl * nl;
+  w3 = w3 * w3;
+  w3 = w3 / max(w3.x + w3.y + w3.z, 1e-6);
+  for (var ax = 0; ax < 3; ax++) {
+    let pw = smoothstep(0.22, 0.6, w3[ax]);
+    if (pw <= 0.0) { continue; }
+    var uax = vec3f(1.0, 0.0, 0.0);                    // hood, roof, sloped glass: x (forward), y
+    var vax = vec3f(0.0, 1.0, 0.0);
+    if (ax == 0) { uax = vec3f(0.0, 0.0, -1.0); }      // nose and tail: down, y
+    if (ax == 1) { vax = vec3f(0.0, 0.0, -1.0); }      // sides: x, down
+    let side = f32(ax) * 200.0 + select(0.0, 100.0, nl[ax] < 0.0);
+    let p = vec2f(dot(lpos, uax), dot(lpos, vax)) + vec2f(20.0);
+    let J = vec4f(dot(U2FX_LDX, uax), dot(U2FX_LDX, vax), dot(U2FX_LDY, uax), dot(U2FX_LDY, vax));
+    var o = u2fx_beads(p, base * exp2(k0), side + k0, dens * pw * (1.0 - fr), tb, J, rmax);
+    o = u2fx_top(o, u2fx_beads(p, base * exp2(k0 + 1.0), side + k0 + 1.0, dens * pw * 0.8, tb, J, rmax));
+    if (fr > 0.0) { o = u2fx_top(o, u2fx_beads(p, base * exp2(k0 + 2.0), side + k0 + 2.0, dens * pw * 0.8 * fr, tb, J, rmax)); }
+    if (run > 0.0) {
+      let W = 0.042 * max(size, 0.5);
+      if (ax == 2) {
+        // Slopes drain downhill when slow; at speed the airflow drives drops toward the tail
+        let down = select(-1.0, 1.0, nl.x > 0.0);
+        let g = smoothstep(0.22, 0.5, abs(nl.x)) * (1.0 - air);
+        let rg = u2fx_runner(p.x * down, p.y, W, 0.34, 7.0, side + 51.0 + down, 0.75 * run * pw * g, tr, J * vec4f(down, 1.0, down, 1.0), rs);
+        o = u2fx_top(o, vec3f(rg.x * down, rg.y, rg.z));
+      } else if (ax == 1) {
+        for (var h = 0; h < 2; h++) {
+          let i = floor(lean) + f32(h);
+          let share = select(1.0 - fract(lean), fract(lean), h == 1);
+          if (share <= 0.0) { continue; }
+          let a = i * 0.371;                                                  // 0, 21, 43, 64 or 85 degrees back from straight down
+          let f = i * 0.25;
+          o = u2fx_top(o, u2fx_run_dir(p, vec2f(-sin(a), cos(a)), W, mix(0.30, 0.55, f), mix(6.0, 1.3, sqrt(f)), side + 53.0 + i * 7.0, 0.65 * run * pw * share, tr, J, rs));
+        }
+      } else {
+        o = u2fx_top(o, u2fx_runner(p.x, p.y, W, 0.30, 6.0, side + 55.0, 0.6 * run * pw, tr, J, rs));
+      }
+      if (air > 0.0 && ax == 2) {
+        o = u2fx_top(o, u2fx_run_dir(p, vec2f(-1.0, 0.0), W, 0.5, 1.5, side + 57.0, 0.8 * run * pw * air, tr, J, rs));
+      }
+    }
+    if (o.z > best.z) { best = o; bu = uax; bv = vax; }
+  }
+  let m = best.z;
+  if (m <= 0.003) { return col; }
+
+  // Dome normal
+  let gl = bu * best.x + bv * best.y;
+  let rim = saturate(length(best.xy));
+  let gt = gl - nl * dot(gl, nl);
+  let nd = normalize(u2fx_to_world(normalize(nl + gt * 1.15)));
+  let ndv = saturate(dot(nd, v));
+  let om = 1.0 - ndv;
+  let F = 0.03 + 0.97 * om * om * om * om * om;
+  let rr = reflect(-v, nd);
+  var cd = normalize(r_dir + (rr - rw));
+  if (U2FX_FIT > 0.5) { cd = u2fx_to_cube(rr); }
+  let tiny = smoothstep(0.12, 0.6, px / (base * 0.3));                        // drops near pixel size: average their glints so they don't flicker
+  let env = min(textureSampleLevel(tex0, smp0, cd, 1.0 + 2.5 * tiny).rgb, vec3f(8.0));
+  let soft = min(textureSampleLevel(tex0, smp0, r_dir, 3.5).rgb, vec3f(4.0));
+
+  // A drop focuses light: the edge facing the light goes dark, a bright crescent forms on the far side
+  let ll = u2fx_to_local(rw);
+  let lt = ll - nl * dot(ll, nl);
+  let toward = dot(gt, lt / max(length(lt), 1e-3));
+  let lens = clamp(P.w, 0.0, 4.0);
+  let edge = smoothstep(0.55, 1.0, rim);
+  let dark = saturate(lens * (0.18 + 0.43 * edge + 0.40 * saturate(toward) * rim));
+  let cres = lens * smoothstep(0.15, 0.85, -toward) * (1.0 - smoothstep(0.86, 1.0, rim));
+  let through = select(tint * 0.75 + vec3f(0.08), vec3f(0.32), glass);
+  var w = col * (1.0 - dark) * (1.0 + 1.5 * cres) + soft * through * (cres * 1.5);
+  w += env * (F * 1.6 * max(Q.x, 0.0));
+  w += min(u2fx_highlights(rel, nd, 0.35), vec3f(6.0)) * (max(Q.x, 0.0) * (1.0 - 0.7 * tiny));
+  if (dbg) { U2FX_DBG = vec4f(mix(col * 0.08, vec3f(best.xy * 0.5 + vec2f(0.5), 1.0 - rim), m), 3.0); }
+  return mix(col, max(w, vec3f(0.0)), m);
 }
 // ---- end u2fx car SSR ----
 `;
@@ -894,15 +1644,452 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   // PATCHES: each edit's `find` must occur exactly once in the shader, or the
   // whole patch is skipped (so an upstream shader change can't half-apply it).
   // =========================================================================
+  // Shadows of cars from streetlamps and headlights. Each listed car is two rounded boxes (body and cabin)
+  // standing 0.26 m off the road on four tyres; a light is blocked
+  // as far as the line to it passes through one, softer the further the shadow falls from the car. V = name of the VisU uniform.
+  const carShadowWgsl = (V) => /* wgsl */ `
+fn u2fx_sh_box(p: vec3f, b: vec3f, r: f32) -> f32 {
+  let q = abs(p) - b + vec3f(r);
+  return length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+}
+// Nearest pass of the line o + d * t to a box (negative = through it). The distance has a single dip, so home in on it
+fn u2fx_sh_line(o: vec3f, d: vec3f, t0: f32, t1: f32, b: vec3f, r: f32) -> vec2f {
+  var a = t0;
+  var c = t1;
+  var x = c - 0.618034 * (c - a);
+  var y = a + 0.618034 * (c - a);
+  var fx = u2fx_sh_box(o + d * x, b, r);
+  var fy = u2fx_sh_box(o + d * y, b, r);
+  for (var i = 0; i < 6; i++) {
+    if (fx < fy) { c = y; y = x; fy = fx; x = c - 0.618034 * (c - a); fx = u2fx_sh_box(o + d * x, b, r); }
+    else { a = x; x = y; fx = fy; y = a + 0.618034 * (c - a); fy = u2fx_sh_box(o + d * y, b, r); }
+  }
+  return select(vec2f(fy, y), vec2f(fx, x), fx < fy);
+}
+// How much of a light at 'to' the cars hide from 'at' (0 = none, 1 = all). size = radius of the light, m.
+// The car carrying the light and the car being lit don't count.
+fn u2fx_car_shadow(at: vec3f, to: vec3f, size: f32) -> f32 {
+  let D = length(to - at);
+  if (D < 0.5) { return 0.0; }
+  let l = (to - at) / D;
+  var clear = 1.0;
+  let nc = min(${V}.coverMeta.z, 12u);
+  for (var i = 0u; i < nc; i++) {
+    let C = ${V}.cars[i];
+    if (C.fwdL.w < 0.5) { continue; }
+    let rel = C.posW.xyz - at;
+    let tc = dot(rel, l);
+    if (tc < -2.6 || tc > D + 0.2 || dot(rel, rel) - tc * tc > 7.5) { continue; }
+    let fl = length(C.fwdL.xyz);
+    if (fl < 1e-4) { continue; }
+    let f = C.fwdL.xyz / fl;
+    let r = normalize(vec3f(f.y, -f.x, 0.0) + vec3f(1e-5, 0.0, 0.0));
+    let u = cross(r, f);
+    let hl = clamp(C.fwdL.w, 1.7, 3.2);
+    let body = vec3f(hl * 0.97, 0.84, 0.255);
+    let cabin = vec3f(hl * 0.5, 0.60, 0.30);
+    // Quick reject: the line misses a roomy box around the whole car
+    let o0 = vec3f(-dot(rel, f), -dot(rel, r), -dot(rel, u));
+    let d = vec3f(dot(l, f), dot(l, r), dot(l, u));
+    let inv = 1.0 / select(d, vec3f(1e-5), abs(d) < vec3f(1e-5));
+    let room = vec3f(hl + 0.25, 1.1, 1.0);
+    let ta = (-room - o0) * inv;
+    let tb = (room - o0) * inv;
+    let lo = min(ta, tb);
+    let hi = max(ta, tb);
+    let tn = max(max(lo.x, max(lo.y, lo.z)), 0.0);
+    let tf = min(min(hi.x, min(hi.y, hi.z)), D);
+    if (tn >= tf) { continue; }
+    let o1 = o0 + vec3f(0.0, 0.0, 0.045);                                    // body: just below the car's centre
+    let o2 = o1 + vec3f(hl * 0.12, 0.0, -0.445);                             // cabin: further back, on top
+    let e = o1 + d * D;
+    if (u2fx_sh_box(o1, body, 0.12) < 0.12 || u2fx_sh_box(o2, cabin, 0.18) < 0.12) { continue; }
+    if (u2fx_sh_box(e, body, 0.12) < 0.35) { continue; }
+    let h1 = u2fx_sh_line(o1, d, tn, tf, body, 0.12);
+    let h2 = u2fx_sh_line(o2, d, tn, tf, cabin, 0.18);
+    let p1 = clamp(size * h1.y / max(D - h1.y, 0.3), 0.025, 0.35);
+    let p2 = clamp(size * h2.y / max(D - h2.y, 0.3), 0.025, 0.35);
+    clear *= min(smoothstep(-p1, p1, h1.x), smoothstep(-p2, p2, h2.x));
+    // Tyres matter for low lights that shine under the body: how far the line passes beside each one, seen from above
+    let flat_l = length(d.xy);
+    if (abs(d.z) < 0.35 && flat_l > 0.1) {
+      let dir = d.xy / flat_l;
+      let half_w = abs(dir.y) * 0.29 + abs(dir.x) * 0.11;
+      for (var k = 0u; k < 4u; k++) {
+        let wheel = vec2f(select(-0.60, 0.62, k < 2u) * hl, select(-0.74, 0.74, (k & 1u) == 1u)) - o0.xy;
+        let along = dot(wheel, dir) / flat_l;
+        if (along <= 0.05 || along >= D) { continue; }
+        let side = abs(wheel.x * dir.y - wheel.y * dir.x) - half_w;
+        let top = o0.z + d.z * along - 0.06;                                  // height above the tyre's top
+        let ps = clamp(size * along / max(D - along, 0.3), 0.025, 0.35);
+        clear *= max(smoothstep(-ps, ps, side), smoothstep(-0.04, 0.04, top));
+      }
+    }
+    if (clear < 0.01) { return 1.0; }
+  }
+  return 1.0 - clear;
+}
+`;
+  // Shadow maps: up to 8 (car, light) pairs a frame, each a 512 px depth picture of that car seen from that light, drawn
+  // from the car's own mesh (see "car shadow maps" below). The final picture shader has no texture slot left, so it
+  // reads the depth from a storage buffer.
+  const SM_LAMPS = 24;    // lamps remembered
+  const SM_OTHERS = '0.4';
+  const SM_BEAMS = 3;     // of the pictures, how many headlights may take
+  const VOL_AT = 64;             // words before the picture of the 3D smoke
+  const SM_N = 8, SM_PX = 512, SM_COLS = 4, SM_ROWS = 2;
+  const SM_STRUCTS = /* wgsl */ `
+struct U2fxTile {
+  o: vec4f,    // light, camera-relative; w = its radius (m)
+  r: vec4f,    // right; w = 1 / tan(half angle)
+  u: vec4f,    // up; w = near
+  f: vec4f,    // toward the car; w = far
+  c: vec4f,    // car centre, camera-relative; w = radius of the picture there
+  m: vec4f,    // strength, light (0.. = remembered lamp, SM_LAMPS.. = headlights, + 1), how far it has faded in, -
+}
+struct U2fxMem {      // a streetlamp, kept for a while after the game drops it (it does so when the lamp leaves the view)
+  pr: vec4f,          // world position, radius
+  cd: vec4f,          // colour, how present it is: 1 = there, falling to 0 when it's gone
+  m: vec4f,           // seconds since the game last listed it, -, -, -
+}
+struct U2fxTiles {
+  h: vec4f,                         // frame, number of tiles, lampReach (setting)
+  v0: vec4f, v1: vec4f, v2: vec4f,  // view -> camera-relative world; w's = camera position
+  p: vec4f,                         // 1 / proj xx, 1 / proj yy, proj zx, proj zy
+  k: vec4f,                         // settings: lampShadows, headShadows, selfShade, shadowFill
+  g: vec4f,                         // glowWorld, lampHold, lampFade, debug view
+  t: array<U2fxTile, ${SM_N}>,
+  l: array<U2fxMem, ${SM_LAMPS}>,
+}
+`;
+  // For the port's final picture: how much of the light already on this surface is left once the cars' shadows are taken out.
+  // The road's lamp light is painted into the game, so the lamps' share of it is estimated from how bright and near each one is.
+  const sceneShadowWgsl = () => SM_STRUCTS + /* wgsl */ `
+@group(2) @binding(0) var<storage, read> U2S: U2fxTiles;
+@group(2) @binding(1) var<storage, read> U2D: array<f32>;
+struct U2fxSet { k: vec4f, g: vec4f, r: vec4f }                                // same as k and g in U2fxTiles; r = lampReach, smokeHide, smokeLight
+@group(2) @binding(2) var<uniform> U2K: U2fxSet;
+@group(2) @binding(3) var<storage, read> U2F: array<u32>;                       // smoke at half size: 0-3 = width, height, row length (0 = no smoke) and that of the light on it, then from 64 brightness and cover, then the light
+@group(2) @binding(4) var<storage, read> U2W: array<u32>;                       // 3D smoke at quarter size: 0-2 = width, height, 1 if there is any, then from ${VOL_AT} colour + cover and the depth it was made for
+// 3D smoke in front of this pixel: its light, and how much it covers. Only taken from spots with the same thing behind them
+fn u2fx_cloud(uv: vec2f, z: f32) -> vec4f {
+  if (U2W[2] == 0u) { return vec4f(0.0); }
+  let top = vec2f(f32(U2W[0]), f32(U2W[1])) - 1.0;
+  let q = clamp(uv * (top + 1.0) - 0.5, vec2f(0.0), top);
+  let a = vec2i(floor(q));
+  let t = q - floor(q);
+  var sum = vec4f(0.0);
+  var wsum = 0.0;
+  // 4 x 4 smooth filter (cubic B-spline), so the small picture's pixels never show
+  let wx = u2fx_spline(t.x);
+  let wy = u2fx_spline(t.y);
+  for (var y = 0; y < 4; y++) {
+    for (var x = 0; x < 4; x++) {
+      let c = vec2u(clamp(a + vec2i(x - 1, y - 1), vec2i(0), vec2i(top)));
+      let i = ${VOL_AT}u + (c.y * U2W[0] + c.x) * 3u;
+      let zd = abs(bitcast<f32>(U2W[i + 2u]) - z) / max(z, 0.1);
+      let w = wx[x] * wy[y] / (0.03 + zd * zd * 40.0 + zd);
+      sum += vec4f(unpack2x16float(U2W[i]), unpack2x16float(U2W[i + 1u])) * w;
+      wsum += w;
+    }
+  }
+  return sum / max(wsum, 1e-6);
+}
+fn u2fx_spline(t: f32) -> vec4f {
+  let s = 1.0 - t;
+  return vec4f(s * s * s, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * s * s * s - 6.0 * s * s + 4.0, t * t * t) / 6.0;
+}
+// How much of the colour here is smoke or another see-through thing well in front of the surface
+fn u2fx_smoke(uv: vec2f, col: vec3f) -> f32 {
+  if (U2F[2] == 0u || U2K.r.y <= 0.0) { return 0.0; }
+  let top = vec2f(f32(U2F[0]), f32(U2F[1])) - 1.0;
+  let q = clamp(uv * (top + 1.0) - 0.5, vec2f(0.0), top);
+  let a = vec2u(q);
+  let b = min(a + 1u, vec2u(top));
+  let t = fract(q);
+  let row = vec2u(64u) + vec2u(a.y, b.y) * U2F[2];
+  let s = mix(mix(unpack2x16float(U2F[row.x + a.x]), unpack2x16float(U2F[row.x + b.x]), t.x),
+    mix(unpack2x16float(U2F[row.y + a.x]), unpack2x16float(U2F[row.y + b.x]), t.x), t.y);
+  return max(saturate(s.x / max(dot(col, vec3f(0.299, 0.587, 0.114)), 0.004)), s.y * s.y) * step(0.004, s.y) * U2K.r.y;
+}
+// Light the smoke here catches, already weighed by how thick it is
+fn u2fx_smoke_glow(uv: vec2f) -> vec3f {
+  if (U2F[2] == 0u || U2K.r.z <= 0.0) { return vec3f(0.0); }
+  let top = vec2f(f32(U2F[0]), f32(U2F[1])) - 1.0;
+  let q = clamp(uv * (top + 1.0) - 0.5, vec2f(0.0), top);
+  let a = vec2u(q);
+  let t = fract(q);
+  var sum = vec3f(0.0);
+  for (var k = 0u; k < 4u; k++) {
+    let o = vec2u(k & 1u, k >> 1u);
+    let c = min(a + o, vec2u(top));
+    let i = 64u + U2F[2] * U2F[1] + c.y * U2F[3] + c.x * 2u;
+    let w = mix(1.0 - t, t, vec2f(o));
+    sum += vec3f(unpack2x16float(U2F[i]), unpack2x16float(U2F[i + 1u]).x) * (w.x * w.y);
+  }
+  return sum * U2K.r.z;
+}
+var<private> U2FX_TURN: f32;   // per-pixel turn of the sample pattern
+fn u2fx_depth(k: u32, q: vec2i) -> f32 {
+  let c = vec2u(clamp(q, vec2i(0), vec2i(${SM_PX - 1})));
+  return U2D[((k / ${SM_COLS}u) * ${SM_PX}u + c.y) * ${SM_COLS * SM_PX}u + (k % ${SM_COLS}u) * ${SM_PX}u + c.x];
+}
+fn u2fx_lit(k: u32, at: vec2f, d: f32, tilt: vec2f) -> f32 {                   // 2 x 2 comparison, blended; each pixel against the surface at its own centre
+  let b = at - 0.5;
+  let i = vec2i(floor(b));
+  let w = b - floor(b);
+  let d0 = d - dot(tilt, w);
+  let s = step(min(vec4f(d0, d0 + tilt.x, d0 + tilt.y, d0 + tilt.x + tilt.y), vec4f(1.0)), vec4f(u2fx_depth(k, i), u2fx_depth(k, i + vec2i(1, 0)), u2fx_depth(k, i + vec2i(0, 1)), u2fx_depth(k, i + vec2i(1, 1))));
+  return mix(mix(s.x, s.y, w.x), mix(s.z, s.w, w.x), w.y);
+}
+// How much of tile k's light reaches p (camera-relative): sharp where the part casting the shadow is close, softer further away
+fn u2fx_map(k: u32, p: vec3f, n: vec3f) -> f32 {
+  let T = U2S.t[k];
+  let q0 = p - T.o.xyz;
+  let l0 = length(q0);
+  let slope = 1.0 - saturate(-dot(n, q0) / max(l0, 0.01));
+  let q = q0 + n * (0.012 + 0.03 * slope);
+  let z = dot(q, T.f.xyz);
+  if (z <= T.u.w + 0.05) { return 1.0; }
+  let ndc = vec2f(dot(q, T.r.xyz), dot(q, T.u.xyz)) * T.r.w / z;
+  if (any(abs(ndc) > vec2f(0.99))) { return 1.0; }
+  let at = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * ${f(SM_PX)};
+  let zf = T.f.w;
+  let zn = T.u.w;
+  let A = zf / (zf - zn);
+  let B = zn * A;
+  let zr = z - 0.015 - 0.02 * slope;
+  let d = min(A - B / zr, 1.0);                                                // past the far end nothing is drawn (1), which must count as lit
+  // A tilted surface is nearer or further from the light at each sample, so compare with its own plane, not one depth
+  let nf = dot(n, q) / z;
+  var tilt = vec2f(0.0);
+  if (nf < -0.02) { tilt = clamp(vec2f(-dot(n, T.r.xyz), dot(n, T.u.xyz)) / nf, vec2f(-8.0), vec2f(8.0)) * (B / (z * T.r.w * ${f(SM_PX / 2)})) * select(0.0, 1.0, d < 1.0); }
+  let px = T.o.w * T.r.w * ${f(SM_PX / 2)};                                          // light radius -> pixels, times (1/blocker - 1/here)
+  let reach = clamp(px * (1.0 / zn - 1.0 / zr), 2.0, 30.0);
+  var sum = 0.0;
+  var hits = 0.0;
+  for (var i = 0; i < 10; i++) {
+    let a = f32(i) * 2.3999632 + U2FX_TURN;
+    let e = vec2f(cos(a), sin(a)) * (sqrt((f32(i) + 0.3) / 10.0) * reach);
+    let c = floor(at + e);
+    let x = u2fx_depth(k, vec2i(c));
+    if (x < min(d + dot(tilt, c + 0.5 - at), 1.0)) { sum += x; hits += 1.0; }
+  }
+  if (hits < 0.5) { return 1.0; }
+  let zb = B / (A - sum / hits);
+  let soft = clamp(px * (1.0 / zb - 1.0 / zr), 1.0, 30.0);
+  var lit = 0.0;
+  for (var i = 0; i < 16; i++) {
+    let a = f32(i) * 2.3999632 + U2FX_TURN;
+    let e = vec2f(cos(a), sin(a)) * (sqrt((f32(i) + 0.5) / 16.0) * soft);
+    lit += u2fx_lit(k, at + e, d + dot(tilt, e), tilt);
+  }
+  return 1.0 - (1.0 - lit / 16.0) * T.m.x;
+}
+fn u2fx_tiles() -> u32 {                                                      // a few frames old is fine (the maps stay put in the world), older ones don't count
+  return select(0u, min(u32(U2S.h.y), ${SM_N}u), U2S.h.x >= 0.0 && (U.misc.x - U2S.h.x + 65536.0) % 65536.0 < 6.0);
+}
+// Light at 'to' (world) that reaches p (camera-relative). Every light is asked about twice per pixel, once for the light
+// painted into the game and once for the light the port adds, so each map's answer is kept
+var<private> U2FX_SEEN: array<f32, ${SM_N}>;     // 1 + share of the light that arrives, 0 = not looked up yet
+fn u2fx_light_left(p: vec3f, n: vec3f, to: vec3f) -> f32 {
+  var left = 1.0;
+  let nt = u2fx_tiles();
+  let cam = vec3f(U2S.v0.w, U2S.v1.w, U2S.v2.w);                                // the camera when the maps were drawn
+  let q = p + (U.cam.xyz - cam);
+  for (var k = 0u; k < nt; k++) {
+    let e = U2S.t[k].o.xyz + cam - to;
+    if (dot(e, e) < 0.25 && U2S.t[k].m.x > 0.0) {
+      if (U2FX_SEEN[k] < 0.5) { U2FX_SEEN[k] = 1.0 + u2fx_map(k, q, n); }
+      left *= U2FX_SEEN[k] - 1.0;
+    }
+  }
+  return left;
+}
+fn u2fx_near_car(p: vec3f) -> bool {
+  let nc = min(U.coverMeta.z, 12u);
+  for (var i = 0u; i < nc; i++) {
+    let d = p - U.cars[i].posW.xyz;
+    if (U.cars[i].fwdL.w >= 0.5 && dot(d, d) < 144.0) { return true; }
+  }
+  return false;
+}
+// How far under a car this piece of road is. The port already darkens it there, so the lamps' shadow mustn't fully do it again
+fn u2fx_under_car(p: vec3f) -> f32 {
+  var under = 0.0;
+  let nc = min(U.coverMeta.z, 12u);
+  for (var i = 0u; i < nc; i++) {
+    let C = U.cars[i];
+    let d = p - C.posW.xyz;
+    let fl = length(C.fwdL.xyz);
+    if (C.fwdL.w < 0.5 || fl < 1e-4 || d.z > 0.2 || d.z < -1.2 || dot(d.xy, d.xy) > 16.0) { continue; }
+    let f = C.fwdL.xyz / fl;
+    let a = abs(dot(d, f)) / max(C.fwdL.w * 0.94, 1.75);
+    let b = abs(dot(d, normalize(vec3f(f.y, -f.x, 0.0) + vec3f(1e-5, 0.0, 0.0)))) / 0.9;
+    under = max(under, 1.0 - smoothstep(0.62, 1.08, sqrt(sqrt(a * a * a * a + b * b * b * b))));
+  }
+  return under;
+}
+fn u2fx_own_beam(p: vec3f) -> vec4f {                                          // your headlights' light at p: direction, strength
+  if (U.counts.z == 0u) { return vec4f(0.0); }
+  let B = U.beams[0];
+  let q = B.m * vec4f(p, 1.0);
+  if (q.w <= 0.75 || q.w >= 55.0) { return vec4f(0.0); }
+  let cone = 1.0 - smoothstep(0.45, 1.0, length(q.xy / q.w));
+  return vec4f(normalize(B.org.xyz - p), dot(B.col.rgb, vec3f(0.299, 0.587, 0.114)) * cone / (1.0 + q.w * q.w / 121.0) * (1.0 - smoothstep(32.0, 55.0, q.w)));
+}
+fn u2fx_beam_on(b: vec4f, n: vec3f) -> f32 { return b.w * max(saturate(dot(n, b.xyz)), 0.3 * saturate(n.z)); }
+var<private> U2FX_SHADE: f32 = 1.0;   // for the shadow view: light left here
+var<private> U2FX_SSR: vec3f;         // for the reflection view: what the road's screen-space reflections add
+var<private> U2FX_LIFT: f32;   // share of the light here that is your headlights shining under a car: undoes the port's darkening there
+fn u2fx_scene_shadow(p: vec3f, n: vec3f, on_car: bool, near: bool, beam: f32) -> f32 {
+  let W = vec3f(0.299, 0.587, 0.114);
+  let nt = u2fx_tiles();
+  var hid = 0.0;                                                               // share of your headlights hidden here
+  if (beam > 0.01 && U2K.k.y > 0.0) { hid = (1.0 - u2fx_light_left(p, n, U.beams[0].org.xyz)) * U2K.k.y; }
+  if (!near && hid <= 0.0) { return 1.0; }
+  let pw = p + U.cam.xyz;
+  var I: array<f32, ${SM_LAMPS}>;
+  var all = beam;
+  let nl = select(0u, ${SM_LAMPS}u, nt > 0u);
+  let reach = max(U2K.r.x, 0.5);
+  for (var i = 0u; i < nl; i++) {
+    let L = U2S.l[i];
+    if (L.cd.w <= 0.0) { continue; }
+    let v = L.pr.xyz - pw;
+    let d2 = dot(v, v);
+    let r = min(clamp(L.pr.w * 0.72, 10.0, 32.0) * reach, 60.0);
+    if (d2 >= r * r || v.z <= 0.0) { continue; }
+    let d = sqrt(d2);
+    let c = dot(n, v) / d;
+    I[i] = L.cd.w * dot(L.cd.rgb, W) * (1.0 - smoothstep(r * 0.35, r, d)) / (1.0 + d2 * 0.015 / (reach * reach)) * smoothstep(0.0, 0.35, v.z * reach / d) * select(saturate(c), smoothstep(0.0, 0.45, c), on_car);
+    all += I[i];
+  }
+  var under = 0.0;
+  if (!on_car) { under = u2fx_under_car(pw); }
+  let k = select(U2K.k.x * (1.0 - 0.6 * under), U2K.k.z, on_car);
+  // Each light's shadow is as dark as that light is bright compared with the fill light and ${SM_OTHERS} x the other lights. Counting the
+  // others in full would be right for one spot, but then every shadow vanishes the moment the next lamp comes near
+  let fill = U2K.k.w;
+  var left = 1.0 - hid * beam / max(beam + fill + ${SM_OTHERS} * (all - beam), 1e-3);
+  if (k > 0.0) {
+    for (var i = 0u; i < nl; i++) {
+      let part = I[i] / max(I[i] + fill + ${SM_OTHERS} * (all - I[i]), 1e-3);
+      if (part < 0.02) { continue; }
+      left *= 1.0 - part * smoothstep(0.02, 0.08, part) * (1.0 - u2fx_light_left(p, n, U2S.l[i].pr.xyz)) * k;
+    }
+  }
+  U2FX_LIFT = under * beam * (1.0 - hid) / max((all + fill) * left, 1e-3);
+  return left;
+}
+`;
   /*PATCHES_BEGIN*/
   const PATCHES = [
+    {
+      id: 'car-shadows',
+      label: 'vis composite',
+      desc: 'Cars cast shadows on the road and on themselves, drawn from their own shape',
+      unless: /@group\(2\)/,
+      edits: [
+        [
+          '// Fullscreen triangle vertex shader: pre-matches each brake/reverse light',
+          (m) => sceneShadowWgsl() + '\n' + m,
+        ],
+        [ // light already in the picture: painted lamp light and your own headlights
+          '  if (HAS_AO && (fl & VIS_F_AO) != 0u && !is_sky) {',
+          (m) => `  let u2fx_fog = select(0.0, u2fx_smoke(uv, col), in_world && !is_sky);
+  if (in_world && need_pos && !is_sky && !in_garage && !in_studio && day < 0.5 && zc < 70.0) {
+    let sp = rel_p + U.cam.xyz;
+    let on_car = is_car > 0.5;
+    let near = on_car || u2fx_near_car(sp);
+    var sn = vec3f(0.0, 0.0, 1.0);
+    var beam = 0.0;
+    var own = vec4f(0.0);
+    if (!on_car) { own = u2fx_own_beam(sp); beam = u2fx_beam_on(own, sn); }
+    if (near || beam > 0.01) {
+      if (is_road < 0.5) {
+        // Which way the surface faces, from the sharp depth: the small one gave whole blocks around spokes and panel gaps
+        // the direction of whatever is next to them
+        if (has_native_z) { sn = reconstruct_native_normal(px, zlim, uv, zc, rel_p); } else { sn = reconstruct_normal(hpx, hlim, huv, z_hpx, rel_p); }
+        if (!on_car) { beam = u2fx_beam_on(own, sn); }
+      }
+      let smx = max(col.r, max(col.g, col.b));
+      let ssat = (smx - min(col.r, min(col.g, col.b))) / max(smx, 0.05);
+      let neon = max(smoothstep(1.3, 2.4, smx), smoothstep(0.72, 0.95, ssat) * smoothstep(0.2, 0.5, smx));   // neon and lamps shine by themselves
+      let glow = select(neon, max(smoothstep(-1.8, -1.2, src.a), smoothstep(1.2, 2.4, smx)), on_car && is_hdr);
+      let sk = (1.0 - glow) * (1.0 - u2fx_fog) * (1.0 - smoothstep(0.25, 0.5, day)) * (1.0 - smoothstep(50.0, 70.0, zc));
+      U2FX_TURN = vis_ign(vec2f(px)) * 6.2831853;
+      if (sk > 0.01) { U2FX_SHADE = mix(1.0, u2fx_scene_shadow(rel_p, sn, on_car, near, beam), sk); col *= U2FX_SHADE; }
+    }
+  }
+  if (in_world) { col += u2fx_smoke_glow(uv); }
+${m}`,
+        ],
+        [ // 3D smoke lies in front of all of it: after the lights, tire tracks and puddles, before the game's own fog and bloom
+          '  // 4. Deterministic Volumetrics',
+          (m) => `  let u2fx_vol = u2fx_cloud(uv, zc);
+  col = col * (1.0 - u2fx_vol.a) + u2fx_vol.rgb;
+${m}`,
+        ],
+        [ // the port leaves strongly coloured pixels alone (neon), but on a car only its lamps glow (tag -1), not red or teal paint
+          'let ao_use = mix(aogi.a,',
+          (m) => `let u2fx_em = select(em_keep, max(smoothstep(-1.8, -1.2, src.a), smoothstep(1.2, 2.4, mx_c)), is_hdr && is_car > 0.5);
+    ${m}`,
+        ],
+        [
+          'col += gi_col * albedo_est * ((1.0 - em_keep) * gi_str);',
+          () => `col += gi_col * albedo_est * ((1.0 - u2fx_em) * gi_str * U2K.g.x * (1.0 - u2fx_fog));`,
+        ],
+        [
+          'let ao_vis = mix(1.0, ao_use, 1.0 - em_keep);',
+          'let ao_vis = mix(mix(1.0, ao_use, 1.0 - u2fx_em), 1.0, max(0.8 * U2FX_LIFT, u2fx_fog));',
+        ],
+        [ // light the port adds itself: streetlamps...
+          'let lc = L.ck.rgb * (att * dir_w);',
+          () => `var lc = L.ck.rgb * (att * dir_w);
+      if (kind < 3.5) { lc *= 1.0 - u2fx_fog; }     // light on what's behind the smoke
+      if (kind > 3.5 && kind < 4.5 && U2K.k.x > 0.0) { lc *= 1.0 - (1.0 - u2fx_light_left(wpos - U.cam.xyz, vec3f(0.0), L.pr.xyz)) * U2K.k.x; }`,
+        ],
+        [ // ...and every car's headlights
+          'let bc_base = B.col.rgb * (beam_p * att_b * night_hl);',
+          () => `var bc_base = B.col.rgb * (beam_p * att_b * night_hl);
+        if (U2K.k.y > 0.0) { bc_base *= 1.0 - (1.0 - u2fx_light_left(wpos - U.cam.xyz, vec3f(0.0), B.org.xyz)) * U2K.k.y; }`,
+        ],
+      ],
+    },
+    {
+      id: 'debug-views',
+      requires: 'car-shadows',
+      label: 'vis composite',
+      desc: 'Debug views of only screen-space reflections and only shadows',
+      edits: [
+        [
+          'col = col * (1.0 - ssr_a * ssr_base_damp) + ssr.rgb * ssr_a;',
+          (m) => `${m}\n        U2FX_SSR = ssr.rgb * ssr_a;`,
+        ],
+        [
+          'rp = rp * (1.0 - ssr_road_a * ssr_base_damp) + ssr.rgb * ssr_a;',
+          (m) => `${m}\n        U2FX_SSR = ssr.rgb * ssr_a;`,
+        ],
+        [
+          '// Write alpha = 0.0 (canvas alphaMode',
+          (m) => `if (U2K.g.w > 17.5 && U2K.g.w < 18.5) {            // 18: only screen-space reflections (the car shader leaves only those on cars)
+    let see = select(U2FX_SSR, src.rgb, is_car > 0.5);
+    col = see / (vec3f(1.0) + see * 0.35);
+  } else if (U2K.g.w > 18.5) {                         // 19: only shadows, over a faint copy of the scene, with more contrast than in the game
+    col = vec3f(U2FX_SHADE * U2FX_SHADE * (0.85 + 0.15 * saturate(dot(col, vec3f(0.299, 0.587, 0.114)))));
+  }
+  ${m}`,
+        ],
+      ],
+    },
     {
       id: 'paint-sharp',
       label: 'ps_274_vis',
       desc: 'Sharper clearcoat cubemap reflection on car paint',
       edits: [[
-        'let ibl_coat = textureSampleLevel(tex0, smp0, r_dir, select(0.18, 0.55, in_garage)).rgb;',
-        `let ibl_coat = textureSampleLevel(tex0, smp0, r_dir, select(${f(TUNE.paintReflLod)}, 0.55, in_garage)).rgb;`,
+        'let ibl_coat_raw = textureSampleLevel(tex0, smp0, r_dir, select(0.18, 0.55, in_garage)).rgb;',
+        `let ibl_coat_raw = textureSampleLevel(tex0, smp0, r_dir, select(${f(TUNE.paintReflLod)}, 0.55, in_garage)).rgb;`,
       ]],
     },
     {
@@ -910,8 +2097,8 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       label: 'ps_274_vis',
       desc: 'Stronger clearcoat reflection',
       edits: [[
-        'let coat_f = (0.052 + 0.83 * f5 + 0.028 * om2) * gloss_a;',
-        `let coat_f = (0.052 + 0.83 * f5 + 0.028 * om2) * gloss_a * ${f(TUNE.clearcoatGain)};`,
+        'let coat_f = (0.045 + 0.88 * f5) * gloss_a;',
+        `let coat_f = (0.045 + 0.88 * f5) * gloss_a * ${f(TUNE.clearcoatGain)};`,
       ]],
     },
     {
@@ -966,26 +2153,38 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       id: 'car-ssr',
       label: 'ps_274_vis',
       desc: 'Core: SSR + cubemap controls on car paint/glass/chrome',
+      unless: /@group\(3\)/,   // the port's winter road map can take group 3; leave that variant alone
       edits: [
-        [
-          '@group(2) @binding(1) var sunSmp: sampler_comparison;',
-          '@group(2) @binding(1) var sunSmp: sampler_comparison;\n' + CAR_SSR_WGSL,
+        [ // the last texture binding: there with and without the port's sun shadows (group 2)
+          '@group(1) @binding(7) var smp3: sampler;',
+          (m) => m + '\n' + CAR_SSR_WGSL + carShadowWgsl('U2V'),
         ],
         [
-          /let ibl_coat = textureSampleLevel\(tex0, smp0, r_dir, (select\([^;]*\))\)\.rgb;/,
-          (_m, lodExpr) => `let ibl_coat = u2fx_refl(u2, rw, r_dir, n, lpos, lfw, in_garage, ${lodExpr});`,
+          /let ibl_coat_raw = textureSampleLevel\(tex0, smp0, r_dir, (select\([^;]*\))\)\.rgb;/,
+          (_m, lodExpr, _at, code) => {
+            const call = `u2fx_refl(u2, rw, r_dir, n, lpos, lfw, in_garage, ${lodExpr})`;
+            // Dry matte parts and traffic never show a reflection: the port returns before using it
+            return /let is_matte_body = /.test(code) && /if \(wet <= 0\.02\) \{ return c_cap; \}/.test(code)
+              ? `var ibl_coat_raw = vec3f(0.0);\n  if (!is_matte_body || wet > 0.02) { ibl_coat_raw = ${call}; }` : `let ibl_coat_raw = ${call};`;
+          },
         ],
       ],
     },
     {
-      id: 'car-history',
+      id: 'car-frame',
       requires: 'car-ssr',
       label: 'ps_274_vis',
-      desc: 'Reflection history (needs the fragment position)',
-      edits: [[
-        /\n(\s*)PIDX = i\.pidx;\n/,
-        (m, ind) => `${m}${ind}U2FX_FRAG = i.pos.xy;\n${ind}U2FX_HAS_FRAG = true;\n`,
-      ]],
+      desc: 'Core: pixel position and car rotation, for reflection history, droplets and taillights',
+      edits: [
+        [
+          /\n(\s*)PIDX = i\.pidx;\n/,
+          (m, ind) => `${m}${ind}U2FX_FRAG = i.pos.xy;\n${ind}U2FX_HAS_FRAG = true;\n`,
+        ],
+        [
+          /\n(\s*)let vis_lfw = length\(fwidth\(i\.uv5\.xyz\)\);\n/,
+          (m, ind) => `${m}${ind}u2fx_frame(i.uv2.xyz, i.uv5.xyz);\n`,
+        ],
+      ],
     },
     {
       id: 'car-stock',
@@ -1006,6 +2205,17 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
           (_m, expr) => `let sub_k = ${expr} * select(clamp(U2P.d.y, 0.0, 1.0), 1.0, in_garage);`,
         ],
       ],
+    },
+    {
+      id: 'car-light',
+      requires: 'car-ssr',
+      label: 'ps_274_vis',
+      desc: 'Paint brightness follows the surroundings; streetlamps and headlights light the paint',
+      edits: [[
+        /\n(\s*)if \(chrome_w < 1\.0\) \{ lit_c = vis_car_pbr\(lit_c, /,      // chrome vinyls are worked out apart and mixed in
+        (m, ind) => `\n${ind}if (chrome_w < 1.0) { lit_c = u2fx_relight(lit_c, t1.rgb, i.uv2.xyz, i.uv4, csn_x); }
+${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c, t1.rgb, i.uv2.xyz, i.uv4, csn_x); }${m}`,
+      ]],
     },
     {
       id: 'car-layers',
@@ -1031,15 +2241,36 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       id: 'car-dirt-rain',
       requires: 'car-ssr',
       label: 'ps_274_vis',
-      desc: 'Dust & grime, and rain bead brightness/distance',
+      desc: 'Dust & grime, and wet film shine',
       edits: [
         [
           /\n(\s*)out_c \+= vis_car_rain_streaks\(lpos, n, v, coat_env, day_k, wet, /,
-          (_m, ind) => `\n${ind}out_c = u2fx_dirt(out_c, c_cap, t1.rgb, lpos, n, wet);\n${ind}out_c += vis_car_rain_streaks(lpos, n, v, coat_env * max(U2P.i.x, 0.0), day_k, max(wet, U2P.i.z), `,
+          (m, ind) => `\n${ind}out_c = u2fx_dirt(out_c, c_cap, t1.rgb, lpos, n, wet);${m}`,
+        ],
+        [ // only the film: the beads are lit separately
+          /let film = (max\(coat_env - vec3f\(0\.30\), vec3f\(0\.0\)\) \* [^;]*);/,
+          (_m, expr) => `let film = ${expr} * max(U2P.i.x, 0.0);`,
+        ],
+      ],
+    },
+    {
+      // Must stay AFTER car-glass-hl (it wraps whatever glass return is there).
+      id: 'car-drops',
+      requires: 'car-frame',
+      label: 'ps_274_vis',
+      desc: 'Individual animated rain droplets on paint and windows',
+      edits: [
+        [ // the port's own beads step aside when ours are on
+          'if (bead_aa <= 0.015) { return film; }',
+          'if (bead_aa <= 0.015 || U2P.t.x > 0.5) { return film; }',
         ],
         [
-          '(1.0 - smoothstep(3.4, 9.2, dist))',
-          '(1.0 - smoothstep(3.4 * max(U2P.i.y, 0.1), 9.2 * max(U2P.i.y, 0.1), dist))',
+          /\n(\s*)out_c \+= vis_car_rain_streaks\([^;]*;\n/,
+          (m, ind) => `${m}${ind}out_c = u2fx_drops(out_c, t1.rgb, u2, v, n, rw, r_dir, lpos, lfw, wet, 1.0, false);\n`,
+        ],
+        [
+          /return vis_car_out_cap\((deep \+ g_refl[^;]*), in_garage\);/,
+          (_m, expr) => `return vis_car_out_cap(u2fx_drops(${expr}, vec3f(1.0), u2, v, n, rw, r_dir, lpos, lfw, wet, U2P.w.y * smoothstep(0.8, 1.2, dist), true), in_garage);`,
         ],
       ],
     },
@@ -1061,25 +2292,19 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     },
     {
       id: 'car-lamps',
-      requires: 'car-ssr',
+      requires: 'car-frame',
       label: 'ps_274_vis',
       desc: 'Taillights with depth: inset emitters, angle-dependent glow, separate parking/brake levels',
-      edits: [
-        [
-          /\n(\s*)let vis_lfw = length\(fwidth\(i\.uv5\.xyz\)\);\n/,
-          (m, ind) => `${m}${ind}u2fx_local_view(i.uv2.xyz, i.uv5.xyz);\n`,
-        ],
-        [
-          'return vis_car_lamp(c, t1.rgb, m, ndv, f5, lpos, day_k, in_garage, studio_sharp);',
-          'return u2fx_lamp(u2, u0, n, rw, c, t1.rgb, m, ndv, f5, lpos, lfw, day_k, in_garage, studio_sharp);',
-        ],
-      ],
+      edits: [[
+        'return vis_car_lamp(c, t1.rgb, m, ndv, f5, lpos, day_k, in_garage, studio_sharp);',
+        'return u2fx_lamp(u2, u0, n, rw, c, t1.rgb, m, ndv, f5, lpos, lfw, day_k, in_garage, studio_sharp);',
+      ]],
     },
     {
       id: 'car-debug',
       requires: 'car-ssr',
       label: 'ps_274_vis',
-      desc: 'Debug views (debug: 1-8)',
+      desc: 'Debug views on the car',
       edits: [[
         /\n(\s*)lit_c = vis_car_brake\(lit_c, t1\.rgb, i\.uv1\.xy\);\n/,
         (m, ind) => `${m}${ind}lit_c = u2fx_debug(lit_c);\n`,
@@ -1111,6 +2336,10 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
         results.push({ id: p.id, status: `skipped (needs ${p.requires})` });
         continue;
       }
+      if (p.unless && p.unless.test(code)) {
+        results.push({ id: p.id, status: 'skipped (this shader variant uses the same slot)' });
+        continue;
+      }
       const bad = p.edits.filter(([find]) => countOf(code, find) !== 1);
       if (bad.length) {
         results.push({ id: p.id, status: 'MISMATCH (shader changed upstream?)' });
@@ -1123,8 +2352,538 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.26';
-  if (typeof window === 'undefined') { globalThis.__u2fxTest = { PATCHES, TUNE, applyPatches }; return; }
+  const GM_VERSION = '0.62';
+  // ---- cubemap direction check ----
+  // The shader works the direction out by itself every frame. This only reads a few samples from our own buffer now and
+  // then, to show in the tuner how well the game still follows the rule in u2fx_measure. Nothing here changes the picture.
+  const CUBE_KEEP = 1500;         // samples kept
+  const CUBE = { shot: false, err: null, n: 0, pool: [], ticks: 0 };
+  // Data: 16 floats per sample = normal, view ray, direction to the car, cubemap direction (each view space + pixel id)
+  function cubeSamples(d) {
+    const out = [];
+    for (let i = 0; i + 15 < d.length; i += 16) {
+      const id = d[i + 3];
+      if (id > 0 && d[i + 7] === id && d[i + 11] === id && d[i + 15] === id) out.push(Array.from(d.subarray(i, i + 16)));
+    }
+    return out;
+  }
+  // Same sum as U2FX_FIT_ANG in the shader
+  function cubeErr([nx, ny, nz, , ax, ay, az, , cx, cy, cz, , rx, ry, rz]) {
+    const k = 2 * (rx * nx + ry * ny + rz * nz);
+    const s = [ay * cz - az * cy, az * cx - ax * cz, ax * cy - ay * cx];
+    const d = (rx - k * nx) * s[0] + (ry - k * ny) * s[1] + (rz - k * nz) * s[2];
+    return Math.asin(Math.min(1, Math.abs(d) / Math.max(Math.hypot(...s), 0.04))) * 57.29578;
+  }
+  function cubeUse(data) {
+    const add = cubeSamples(data);
+    if (!add.length) return;        // car not drawn that frame
+    const errs = add.map(cubeErr).sort((a, b) => a - b);
+    CUBE.err = errs[errs.length >> 1];
+    for (let i = 0; i < 40 && add.length; i++) CUBE.pool.push(add.splice((Math.random() * add.length) | 0, 1)[0]);
+    if (CUBE.pool.length > CUBE_KEEP) CUBE.pool.splice(0, CUBE.pool.length - CUBE_KEEP);
+    CUBE.n = CUBE.pool.length;
+  }
+  function cubeTick() {             // only while its debug view is on
+    if (TUNE.ssr.debug !== 10 || CUBE.ticks++ % 15) return;
+    const st = SSR.staging.find((x) => !x.busy);
+    if (!st) return;
+    const enc = SSR.dev.createCommandEncoder({ label: 'u2fx cube probe' });
+    enc.copyBufferToBuffer(SSR.probe, 0, st.buf, 0, PROBE_BYTES);
+    enc.clearBuffer(SSR.probe, 0, PROBE_BYTES);
+    SSR.dev.queue.submit([enc.finish()]);
+    st.busy = true;
+    st.buf.mapAsync(GPUMapMode.READ).then(() => {
+      const data = new Float32Array(st.buf.getMappedRange().slice(0));
+      st.buf.unmap();
+      st.busy = false;
+      cubeUse(data);
+    }).catch(() => { /* device lost or buffer gone: leave this one busy so it isn't used again */ });
+  }
+  // ---- light from the surroundings ----
+  // The cubemap has no level blurry enough to stand for "all the light from this side": a single sample sees a few
+  // centimetres of road, so the paint flickered with every crack and lane line. The shader hands over 64 wide samples per
+  // face, and this averages them into six directions and eases towards the result every frame. The road only shows how much
+  // light falls on it times how pale its surface is, so it counts for less, moves slower and leaves out lines and cracks.
+  // Light at the cars around you: once per frame, a tiny compute pass looks at the road around each listed car (up to 12) in
+  // last frame's picture. It stays on the GPU; only brightness totals go into the light log.
+  const CAR_LIGHT_WGSL = CAR_SSR_WGSL.slice(0, CAR_SSR_WGSL.indexOf('@group(3) @binding(0)')) + /* wgsl */ `
+@group(0) @binding(0) var<uniform> U2V: U2fxVis;
+@group(0) @binding(1) var u2fxSmp: sampler;
+@group(0) @binding(2) var u2fxHiz: texture_2d<f32>;
+@group(0) @binding(3) var u2fxPyr: texture_2d<f32>;
+@group(0) @binding(4) var<uniform> U2P: U2fxP;
+// From 12256: 16 cars x 4 (position + frame, road light + how sure, pool hue, road's up direction + how far below the car it is)
+// 12320: cubemap / picture brightness, usual side / road and sky / road light, usual road light
+// 12321: road light at your car in the picture     12322: last frame     12323: your car's position + frame     12324: the road under it
+@group(0) @binding(9) var<storage, read_write> B: array<vec4f, 12325>;
+const W = vec3f(0.299, 0.587, 0.114);
+
+${PREV_EYE}
+// How far the road is below a car: look at the picture in a ring around it, work out how high what's there really is, and take
+// a value a little below the middle one (what stands on the road is higher than it). 0 = can't tell
+fn drop_at(at: vec3f, f: vec3f, r: vec3f, up: vec3f, half_len: f32) -> f32 {
+  let hd = textureDimensions(u2fxHiz, 0);
+  let eye = u2fx_prev_eye();
+  let hl = clamp(half_len, 1.8, 4.0) + 0.7;
+  var v: array<f32, 32>;
+  var n = 0u;
+  for (var i = 0u; i < 32u; i++) {
+    let a = (f32(i) + 0.5) * 0.19634954;
+    let p = at - U2V.cam.xyz + f * (cos(a) * hl) + r * (sin(a) * 1.7) - up * 0.45;
+    let c = U2V.prevVpRel * vec4f(p, 1.0);
+    if (c.w < 0.5 || c.w > 80.0) { continue; }
+    let uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    if (any(uv < vec2f(0.01)) || any(uv > vec2f(0.99))) { continue; }
+    let z = textureLoad(u2fxHiz, vec2i(uv * vec2f(hd)), 0).x;
+    let q = eye + (p - eye) * (z / c.w);
+    let x = dot(at - U2V.cam.xyz - q, up);
+    if (!(x > 0.1 && x < 1.1) || length(q - p) > 3.0) { continue; }
+    var j = n;
+    while (j > 0u) { if (v[j - 1u] <= x) { break; } v[j] = v[j - 1u]; j--; }
+    v[j] = x;
+    n++;
+  }
+  if (n < 8u) { return 0.0; }
+  return v[(n * 3u) / 5u];
+}
+fn keep_drop(at: u32, car: vec3f, forward: vec3f, half_len: f32, known: bool, dt: f32) -> f32 {
+  let fl = length(forward);
+  let f = select(vec3f(1.0, 0.0, 0.0), forward / max(fl, 1e-4), fl > 1e-3);
+  let r = normalize(cross(f, vec3f(0.0, 0.0, 1.0)) + vec3f(1e-5));
+  let up = cross(r, f);
+  let old = select(0.0, B[at].w, known);
+  let new_d = drop_at(car, f, r, up, half_len);
+  var d = old;
+  if (new_d > 0.0) { d = select(mix(old, new_d, 1.0 - exp(-dt / 0.2)), new_d, old <= 0.0); }
+  B[at] = vec4f(up, d);
+  return select(0.45, d, d > 0.0);
+}
+
+// Typical road colour in a ring around a car (between its darkest fifth and just past the middle, so its own shadow, neon
+// glow, headlights and road paint mostly drop out). w = samples that really saw the road
+fn road_at(at: vec3f, forward: vec3f, half_len: f32, drop: f32) -> vec4f {
+  let hd = textureDimensions(u2fxHiz, 0);
+  let pd = textureDimensions(u2fxPyr, 0);
+  let fl = length(forward);
+  let f = select(vec3f(1.0, 0.0, 0.0), forward / max(fl, 1e-4), fl > 1e-3);
+  let r = normalize(cross(f, vec3f(0.0, 0.0, 1.0)) + vec3f(1e-5));
+  let up = cross(r, f);
+  let hl = clamp(half_len, 1.8, 4.0) + 1.5;
+  var v: array<vec4f, 24>;
+  var n = 0u;
+  for (var i = 0u; i < 24u; i++) {
+    let a = (f32(i) + 0.5) * 0.2617994;
+    let p = at - U2V.cam.xyz + f * (cos(a) * hl) + r * (sin(a) * 2.6) - up * drop;
+    let c = U2V.prevVpRel * vec4f(p, 1.0);
+    if (c.w < 0.5 || c.w > 150.0) { continue; }
+    let uv = vec2f(c.x / c.w * 0.5 + 0.5, 0.5 - c.y / c.w * 0.5);
+    if (any(uv < vec2f(0.01)) || any(uv > vec2f(0.99))) { continue; }
+    let z = textureLoad(u2fxHiz, vec2i(uv * vec2f(hd)), 0).x;
+    if (abs(z - c.w) > 0.4 + 0.03 * c.w) { continue; }                     // something is in front of the road here
+    let lod = clamp(log2(f32(pd.y) * 0.4 * max(-p.z, 0.3) / (c.w * c.w)), 0.0, 2.0);    // the road is seen at a low angle
+    let col = min(textureSampleLevel(u2fxPyr, u2fxSmp, uv, lod).rgb, vec3f(8.0));
+    let x = vec4f(col, dot(col, W));
+    if (!(x.w >= 0.0)) { continue; }
+    var j = n;
+    while (j > 0u) { if (v[j - 1u].w <= x.w) { break; } v[j] = v[j - 1u]; j--; }
+    v[j] = x;
+    n++;
+  }
+  if (n < 6u) { return vec4f(0.0); }
+  let from_i = n / 5u;
+  let to_i = max(n * 3u / 5u, from_i + 1u);
+  var sum = vec3f(0.0);
+  for (var i = from_i; i < to_i; i++) { sum += v[i].rgb; }
+  return vec4f(sum / f32(to_i - from_i), f32(n));
+}
+
+fn seg(h: vec3f, a: vec3f, b: vec3f) -> f32 { let d = b - a; return length(h - a - d * saturate(dot(h - a, d) / dot(d, d))); }
+// Same as poolHue() in the script
+fn pool_hue(road: vec3f) -> vec3f {
+  let top = max(road.r, max(road.g, road.b));
+  if (top <= 0.02) { return vec3f(0.0); }
+  let warm = vec3f(1.0, 0.72, 0.42);
+  let h = road / top;
+  let off = min(seg(h, vec3f(0.8, 0.88, 1.0), vec3f(1.0)), min(seg(h, vec3f(1.0), warm), seg(h, warm, vec3f(1.0, 0.6, 0.0))));
+  let x = saturate((off - 0.11) / 0.1);
+  let sure = x * x * (3.0 - 2.0 * x) * min((top - 0.02) / 0.06, 1.0);
+  let q = road / warm;
+  let rest = road - warm * (0.3 * min(q.r, min(q.g, q.b)));
+  return max(vec3f(1.0) - 2.0 * (vec3f(1.0) - rest / max(rest.r, max(rest.g, rest.b))), vec3f(0.0)) * sure;
+}
+
+@compute @workgroup_size(1) fn main() {
+  let now = U2V.misc.x + 1.0;
+  if (B[12322u].x == now || (U2V.counts.x & 512u) == 0u || textureDimensions(u2fxHiz, 0).x < 2u) { return; }   // same frame again, or not in the world
+  B[12322u].x = now;
+  let dt = clamp(U2V.padHdr.z, 0.002, 0.1);
+
+  // Your own car is lit from the cubemap, so it tells how picture brightness translates
+  let has_own = U2V.carPos.w > 0.0;
+  var mine = vec4f(0.0);
+  if (has_own) {
+    let drop = keep_drop(12324u, U2V.carPos.xyz, U2V.carFwd.xyz, U2V.carFwd.w, true, dt);
+    B[12323u] = vec4f(U2V.carPos.xyz, now);
+    mine = road_at(U2V.carPos.xyz, U2V.carFwd.xyz, U2V.carFwd.w, drop);
+    var glow_h = 0.0;                                                       // for the report: how high the game keeps the neon's light
+    for (var i = 0u; i < min(U2V.counts.y, 24u); i++) {
+      let L = U2V.lights[i];
+      if (L.ck.w < 0.5 && length(L.pr.xyz - U2V.carPos.xyz) < 2.5) { glow_h = dot(B[12324u].xyz, L.pr.xyz - U2V.carPos.xyz) + B[12324u].w; break; }
+    }
+    B[12182u] = vec4f(B[12324u].w, glow_h, 0.0, 0.0);
+  }
+  let road = dot(U2P.amb[2].rgb, W);
+  if (U2P.amb[0].w > 0.5 && road > 0.005) {
+    var c = B[12320u];
+    let sides = dot(U2P.amb[0].rgb + U2P.amb[1].rgb + U2P.amb[4].rgb + U2P.amb[5].rgb, W) * 0.25;
+    let start = c.w <= 0.0;
+    let k = select(1.0 - exp(-dt / 15.0), 1.0, start);
+    let seen = mine.w > 0.0 && dot(mine.rgb, W) > 0.004;
+    if (seen) {
+      let own = dot(mine.rgb, W);
+      let first = B[12321u].w < 0.5;
+      let m = mix(B[12321u].x, own, select(1.0 - exp(-dt / 0.5), 1.0, first));    // the cubemap side is smoothed too
+      B[12321u] = vec4f(m, 0.0, 0.0, 1.0);
+      c.x = mix(c.x, clamp(road / m, 0.1, 10.0), select(k, 1.0, first));
+    } else if (start) { c.x = 1.0; }
+    c.y = mix(c.y, clamp(sides / road, 0.02, 2.0), k);
+    c.z = mix(c.z, clamp(dot(U2P.amb[3].rgb, W) / road, 0.0, 2.0), k);
+    c.w = mix(c.w, road, k);
+    B[12320u] = c;
+  }
+  let cal = B[12320u].x;
+
+  let ncars = min(U2V.coverMeta.z, 12u);
+  let ease = 1.0 - exp(-dt / max(U2P.i.z, 0.05));
+  var used = 0u;                                                            // one bit per slot taken this frame
+  var stats = vec4f(0.0, 0.0, 99.0, 0.0);
+  for (var ci = 0u; ci < ncars; ci++) {
+    let C = U2V.cars[ci];
+    if (C.fwdL.w < 0.5 || (has_own && length(C.posW.xyz - U2V.carPos.xyz) < 1.5)) { continue; }
+    // The list's order can change, so find this car again by where it was; otherwise take over the oldest slot
+    var slot = 0u;
+    var near = 6.0;
+    var oldest = -1.0;
+    var found = false;
+    for (var i = 0u; i < 16u; i++) {
+      if ((used & (1u << i)) != 0u) { continue; }
+      let p = B[12256u + i * 4u];
+      let age = select((now + 65536.0 - p.w) % 65536.0, 1e6, p.w < 0.5);
+      let d = length(p.xyz - C.posW.xyz);
+      if (age < 180.0 && d < near) { near = d; slot = i; found = true; }
+      if (!found && age > oldest) { oldest = age; slot = i; }
+    }
+    used |= 1u << slot;
+    let b = 12256u + slot * 4u;
+    var l = select(vec4f(0.0), B[b + 1u], found);
+    let g = road_at(C.posW.xyz, C.fwdL.xyz, C.fwdL.w, keep_drop(b + 3u, C.posW.xyz, C.fwdL.xyz, C.fwdL.w, found, dt));
+    if (g.w > 0.0) {                                                        // hidden or off screen: keep the last reading
+      l = vec4f(mix(l.rgb, g.rgb, select(ease, 1.0, l.w <= 0.0)), min(l.w + dt * 2.0, 1.0));
+      stats.y += 1.0;
+    }
+    B[b] = vec4f(C.posW.xyz, now);
+    B[b + 1u] = l;
+    B[b + 2u] = vec4f(pool_hue(l.rgb * cal), 0.0);
+    stats.x += 1.0;
+    if (l.w > 0.0) { stats.z = min(stats.z, dot(l.rgb, W) * cal); stats.w = max(stats.w, dot(l.rgb, W) * cal); }
+  }
+  if (stats.w <= 0.0) { stats.z = 0.0; }
+  B[12180u] = stats;
+  B[12181u] = B[12320u];
+}
+`;
+  const CARS = { pipe: null, bg: null, ver: -1, off: false, busy: false };
+  function carLightTick(enc) {
+    const R = ssrCurrentRes();
+    if (!R || CARS.off || CARS.busy) return;
+    const dev = SSR.dev;
+    if (!CARS.pipe || CARS.ver !== SSR.ver) {           // (re)build and check it before the first use
+      dev.pushErrorScope('validation');
+      let pipe = CARS.pipe;
+      let bg = null;
+      const ver = SSR.ver;
+      try {
+        if (!pipe) {
+          const C = GPUShaderStage.COMPUTE;
+          CARS.bgl = dev.createBindGroupLayout({ label: 'car light', entries: [
+            { binding: 0, visibility: C, buffer: { type: 'uniform' } },
+            { binding: 1, visibility: C, sampler: { type: 'filtering' } },
+            { binding: 2, visibility: C, texture: { sampleType: 'unfilterable-float' } },
+            { binding: 3, visibility: C, texture: { sampleType: 'float' } },
+            { binding: 4, visibility: C, buffer: { type: 'uniform' } },
+            { binding: 9, visibility: C, buffer: { type: 'storage' } },
+          ] });
+          pipe = origCreateComputePipeline.call(dev, {
+            label: 'car light',
+            layout: origCreatePipelineLayout.call(dev, { label: 'car light', bindGroupLayouts: [CARS.bgl] }),
+            compute: { module: dev.createShaderModule({ label: 'car light', code: CAR_LIGHT_WGSL }), entryPoint: 'main' },
+          });
+        }
+        bg = origCreateBindGroup.call(dev, { label: 'car light', layout: CARS.bgl, entries: [
+          { binding: 0, resource: { buffer: R.buf, offset: R.off, size: VISU_BYTES } },
+          { binding: 1, resource: SSR.sampler },
+          { binding: 2, resource: R.hiz },
+          { binding: 3, resource: R.pyr },
+          { binding: 4, resource: { buffer: SSR.params[0] } },
+          { binding: 9, resource: { buffer: SSR.probe } },
+        ] });
+      } finally {
+        CARS.busy = true;
+        dev.popErrorScope().then((err) => {
+          CARS.busy = false;
+          if (err || !bg) {
+            CARS.fails = (CARS.fails ?? 0) + 1;
+            CARS.off = CARS.fails > 5;
+            console.error('[u2fx] light for other cars failed, they share yours:', err?.message);
+          } else { Object.assign(CARS, { pipe, bg, ver }); }
+        }).catch(() => { CARS.off = true; });
+      }
+      return;
+    }
+    const pass = enc.beginComputePass({ label: 'car light' });
+    pass.setPipeline(CARS.pipe);
+    pass.setBindGroup(0, CARS.bg);
+    pass.dispatchWorkgroups(1);
+    pass.end();
+  }
+  const LIGHT = { now: new Array(24).fill(0), goal: null, bufs: [], last: 0, frame: 0, log: [] };
+  const LIGHT_WEIGHTS = (() => {    // how much each of the 384 samples lights a surface facing each cubemap axis
+    const face = [(u, v) => [1, -v, -u], (u, v) => [-1, -v, u], (u, v) => [u, 1, v], (u, v) => [u, -1, -v], (u, v) => [u, -v, 1], (u, v) => [-u, -v, -1]];
+    const out = [];
+    for (let k = 0; k < 384; k++) {
+      const [x, y, z] = face[k >> 6]((k % 8 + 0.5) / 4 - 1, ((k >> 3) % 8 + 0.5) / 4 - 1);
+      const r = Math.hypot(x, y, z);
+      // cosine x solid angle; samples that look down at the road only count for the road
+      out.push([x, -x, y, -y, z, -z].map((c, a) => (a !== 2 && y > 0 ? 0 : Math.max(c, 0) / r ** 4)));
+    }
+    return out;
+  })();
+  const luma = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+  // Typical road colour: the samples between the darkest fifth and the middle, so paint, cracks and light spots drop out
+  function roadColour(d) {
+    const px = [];
+    for (let k = 0; k < 384; k++) {
+      const w = LIGHT_WEIGHTS[k][2];
+      if (w > 0 && d[k * 4 + 3] > 0) px.push([luma(d[k * 4], d[k * 4 + 1], d[k * 4 + 2]), w, k * 4]);
+    }
+    px.sort((a, b) => a[0] - b[0]);
+    const all = px.reduce((t, p) => t + p[1], 0);
+    const out = [0, 0, 0];
+    let seen = 0;
+    let used = 0;
+    for (const [, w, i] of px) {
+      const w2 = Math.max(0, Math.min(seen + w, all * 0.5) - Math.max(seen, all * 0.2));
+      for (let c = 0; c < 3; c++) out[c] += Math.min(d[i + c], 8) * w2;
+      used += w2;
+      seen += w;
+    }
+    return out.map((v) => v / used);
+  }
+  function lightUse(d) {
+    LIGHT.road = [d[390 * 4], d[390 * 4 + 1]].map((x) => +x.toFixed(3));
+    const sum = Array.from({ length: 6 }, () => [0, 0, 0, 0]);
+    let n = 0;
+    for (let k = 0; k < 384; k++) {
+      if (!(d[k * 4 + 3] > 0)) continue;
+      n++;
+      for (let a = 0; a < 6; a++) {
+        const w = LIGHT_WEIGHTS[k][a];
+        if (w > 0) { for (let c = 0; c < 3; c++) sum[a][c] += Math.min(d[k * 4 + c], 8) * w; sum[a][3] += w; }
+      }
+    }
+    if (n < 300 || sum.some((x) => !(x[3] > 0))) return;       // not enough of the car seen yet
+    LIGHT.goal = sum.flatMap((x) => [x[0] / x[3], x[1] / x[3], x[2] / x[3], 1]);
+    const plainRoad = luma(LIGHT.goal[8], LIGHT.goal[9], LIGHT.goal[10]);
+    // Only what glows: bright samples, in the direction they shine from (the road's own brightness doesn't count)
+    const glow = Array.from({ length: 6 }, () => [0, 0, 0, 0]);
+    for (let k = 0; k < 384; k++) {
+      if (!(d[k * 4 + 3] > 0)) continue;
+      const px = [d[k * 4], d[k * 4 + 1], d[k * 4 + 2]].map((v) => Math.min(v, 4));
+      const x = Math.min(Math.max((Math.max(...px) - 0.35) / 0.35, 0), 1);
+      const bright = x * x * (3 - 2 * x);
+      for (let a = 0; a < 6; a++) {
+        const w = a === 2 ? 0 : LIGHT_WEIGHTS[k][a];
+        if (w > 0) { for (let c = 0; c < 3; c++) glow[a][c] += px[c] * bright * w; glow[a][3] += w; }
+      }
+    }
+    LIGHT.glowGoal = glow.flatMap((x) => [...x.slice(0, 3).map((v) => (x[3] ? v / x[3] : 0)), 0]);
+    roadColour(d).forEach((v, c) => { LIGHT.goal[8 + c] = v; });
+    const at = (i) => Array.from(d.subarray(i * 4, i * 4 + 4));
+    const lums = (x) => [0, 1, 2, 3, 4, 5].map((a) => luma(x[a * 4], x[a * 4 + 1], x[a * 4 + 2]));
+    const [lamps, beams, misc, nearest] = [at(384), at(385), at(386), at(387)];
+    const top = [0, 0, 0, 0];
+    for (let i = 400; i < 464; i++) {                          // only panel samples from the last few frames
+      const age = misc[3] - d[i * 4 + 3];
+      if (d[i * 4 + 3] > 0 && age >= 0 && age < 4) { top[3]++; for (let c = 0; c < 3; c++) top[c] += d[i * 4 + c]; }
+    }
+    while (LIGHT.log.length && performance.now() - LIGHT.log[0][0] > 30000) LIGHT.log.shift();
+    LIGHT.day = misc[2];
+    LIGHT.dayAt = performance.now();
+    LIGHT.log.push([performance.now(), misc[3], ...lums(LIGHT.goal), ...lums(LIGHT.now), luma(...lamps), lamps[3], misc[0], luma(...beams), beams[3], misc[1], misc[2],
+      ...[0, 1, 2].map((c) => (top[3] ? top[c] / top[3] : -1)), top[3], plainRoad, ...lamps.slice(0, 3), ...nearest.slice(0, 3), ...LIGHT.goal.slice(8, 11), ...[0, 1, 2].map((c) => (LIGHT.goal[c] + LIGHT.goal[4 + c] + LIGHT.goal[16 + c] + LIGHT.goal[20 + c]) / 4), ...poolHue(LIGHT.now.slice(8, 11)), ...at(388), ...at(389), ...[0, 1, 2].map((c) => [0, 4, 12, 16, 20].reduce((q, i) => Math.max(q, LIGHT.glowGoal[i + c]), 0))].map((x) => +x.toFixed(4)));
+  }
+  const LIGHT_COLUMNS = ['ms', 'frame', ...['right', 'left', 'road', 'sky', 'ahead', 'behind'].map((x) => `raw_${x}`), ...['right', 'left', 'road', 'sky', 'ahead', 'behind'].map((x) => `used_${x}`),
+    'lamp_light', 'lamps_listed', 'nearest_lamp_m', 'beam_light', 'beams_listed', 'speed', 'day', 'game_light_on_top', 'our_light_on_top', 'surroundings_factor', 'panel_samples', 'road_plain_average',
+    ...['lamp_light', 'nearest_lamp', 'raw_road', 'raw_sides', 'pool'].flatMap((x) => ['r', 'g', 'b'].map((c) => `${x}_${c}`)),
+    'other_cars', 'other_cars_seen', 'other_road_min', 'other_road_max', 'picture_to_cubemap', 'usual_sides', 'usual_sky', 'usual_road', 'glow_r', 'glow_g', 'glow_b'];
+  // Hue of a coloured pool of light on the road (times how sure we are), e.g. under a mod shop's light. The road also gets
+  // ordinary warm lamp light, so part of that is taken out before the hue is made more vivid. [0, 0, 0] on ordinary roads.
+  function poolHue(road) {
+    const warm = [1, 0.72, 0.42];
+    const top = Math.max(...road);
+    if (!(top > 0.02)) return [0, 0, 0];
+    const hue = road.map((x) => x / top);
+    // Distance from the colours ordinary roads have: bluish asphalt, white, warm, deep orange
+    const usual = [[0.8, 0.88, 1], [1, 1, 1], warm, [1, 0.6, 0]];
+    const off = Math.min(...[0, 1, 2].map((i) => {
+      const [a, b] = [usual[i], usual[i + 1]];
+      const d = b.map((q, c) => q - a[c]);
+      const at = d.reduce((q, y, c) => q + y * (hue[c] - a[c]), 0) / d.reduce((q, y) => q + y * y, 0);
+      return Math.hypot(...hue.map((q, c) => q - a[c] - d[c] * Math.min(Math.max(at, 0), 1)));
+    }));
+    const x = Math.min(Math.max((off - 0.11) / 0.1, 0), 1);
+    const sure = x * x * (3 - 2 * x) * Math.min((top - 0.02) / 0.06, 1);
+    const less = 0.3 * Math.min(...road.map((r, c) => r / warm[c]));
+    const rest = road.map((r, c) => r - less * warm[c]);
+    const restTop = Math.max(...rest);
+    return rest.map((r) => Math.max(1 - 2 * (1 - r / restTop), 0) * sure);
+  }
+  // LIGHT.now as the shader wants it, with the settings and the pool colour in the spare fourth values
+  function lightRows(t, now) {
+    const pool = now[3] ? poolHue(now.slice(8, 11)) : [0, 0, 0];
+    const extra = { 7: t.sceneRoad, 11: t.lampTint, 15: pool[0] * t.lampTint, 19: pool[1] * t.lampTint, 23: pool[2] * t.lampTint };
+    return now.map((x, i) => extra[i] ?? x);
+  }
+  // LIGHT.glow as the shader wants it: 6 x rgb-, held back when there is a lot of it
+  function glowRows(t, light) {
+    const v = Array.from({ length: 24 }, (_, i) => (i % 4 === 3 ? 0 : (light.glow?.[i] ?? 0) * t.glowLight));
+    return v.map((x, i) => (i === 3 ? t.headShadows : x / (1 + 0.7 * Math.max(...v.slice(i & ~3, (i & ~3) + 3)))));   // a street full of signs shouldn't bleach the paint
+  }
+  // Returns what to do once the command list has been sent, if anything
+  function lightTick(enc) {
+    const t = CMP.side(1) ?? TUNE.ssr;
+    if (!CMP.sets().some((x) => x?.sceneLight > 0)) return null;
+    const now = performance.now();
+    const dt = Math.min((now - LIGHT.last) / 1000, 0.25);
+    LIGHT.last = now;
+    if (LIGHT.goal) {
+      const ease = (sec) => (LIGHT.now[3] ? 1 - Math.exp(-dt / Math.max(sec, 0.001)) : 1);
+      const road = (v, o) => luma(v[o], v[o + 1], v[o + 2]);
+      // A brighter road is usually paler concrete or paint, and lamps light the car directly anyway, so brighten slowly
+      const [k, kRoad] = [ease(t.sceneEase), ease(t.roadEase * (road(LIGHT.goal, 8) > road(LIGHT.now, 8) ? 4 : 1))];
+      LIGHT.now = LIGHT.now.map((x, i) => (i % 4 === 3 ? 1 : x + (LIGHT.goal[i] - x) * (i >> 2 === 2 ? kRoad : k)));
+      LIGHT.glow = LIGHT.glowGoal.map((x, i) => { const o = LIGHT.glow?.[i] ?? 0; return o + (x - o) * k; });
+      CMP.sets().forEach((x, i) => { if (x) SSR.dev.queue.writeBuffer(SSR.params[i], 528, new Float32Array([...lightRows(x, LIGHT.now), ...glowRows(x, LIGHT)])); });
+    }
+    if (!LIGHT.bufs.length) {
+      LIGHT.bufs = [0, 1, 2].map((i) => ({ busy: false, buf: SSR.dev.createBuffer({ label: `u2fx light read ${i}`, size: LIGHT_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) }));
+    }
+    if (LIGHT.frame++ % 2) return null;          // every other frame is plenty for a smoothed value
+    const st = LIGHT.bufs.find((x) => !x.busy);
+    if (!st) return null;
+    enc.copyBufferToBuffer(SSR.probe, LIGHT_AT, st.buf, 0, LIGHT_BYTES);
+    st.busy = true;
+    return () => st.buf.mapAsync(GPUMapMode.READ).then(() => {
+      const d = new Float32Array(st.buf.getMappedRange().slice(0));
+      st.buf.unmap();
+      st.busy = false;
+      lightUse(d);
+    }).catch(() => { /* device lost or buffer gone: leave this one busy so it isn't used again */ });
+  }
+  function saveJson(name, data) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  // The last 30 seconds of light readings are always kept; this downloads them as u2fx-lightlog.json
+  const lightLogData = () => ({ version: GM_VERSION, tune: Object.fromEntries(['sceneLight', 'sceneRef', 'sceneMin', 'sceneRoad', 'sceneEase', 'roadEase', 'lampLight', 'lampTint', 'otherCars', 'otherEase', 'glowLight', 'selfShade', 'glowWorld', 'reflGain', 'cubeGain', 'parallax', 'debug'].map((k) => [k, TUNE.ssr[k]])), columns: LIGHT_COLUMNS, rows: LIGHT.log });
+  function lightLog() {
+    const n = LIGHT.log.length;
+    const msg = n ? `Saved the last ${Math.round((LIGHT.log[n - 1][0] - LIGHT.log[0][0]) / 1000)} s` : 'Nothing to save yet';
+    if (n) saveJson('u2fx-lightlog.json', lightLogData());
+    console.log(`[u2fx] light log: ${msg} (${n} readings)`);
+    return msg;
+  }
+
+  // One capture for a report: { faces, screen, rays, axes, diag }. Waits until your car has been drawn often enough to fill
+  // it (the game may not be drawing while another window has the focus). Without a picture, only diag says what happened.
+  async function cubeShot(maxWait = 30000, onProgress = null) {
+    const diag = { waited: 0, frames: 0, realBinds: SSR.log.realBinds, dummyBinds: SSR.log.dummyBinds, focus: [], filled: [] };
+    if (!SSR.dev || !SSR.probe || SSR.allOff || CUBE.shot) {
+      diag.reason = CUBE.shot ? 'another capture is running' : SSR.allOff ? 'switched off after GPU errors' : 'no graphics device yet';
+      return { diag };
+    }
+    const dev = SSR.dev;
+    const size = LIGHT_AT - PROBE_BYTES;
+    const count = () => { diag.frames++; if (CUBE.shot) requestAnimationFrame(count); };
+    const t0 = performance.now();
+    let d = null;
+    let share = 0;
+    try {
+      const clear = dev.createCommandEncoder({ label: 'u2fx cube capture' });
+      clear.clearBuffer(SSR.probe, PROBE_BYTES, size);
+      dev.queue.submit([clear.finish()]);
+      CUBE.shot = true;
+      requestAnimationFrame(count);
+      ssrPush();
+      while (share < 0.97 && performance.now() - t0 < maxWait) {
+        await new Promise((r) => setTimeout(r, 500));
+        const out = dev.createBuffer({ label: 'u2fx cube capture', size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const enc = dev.createCommandEncoder({ label: 'u2fx cube capture' });
+        enc.copyBufferToBuffer(SSR.probe, PROBE_BYTES, out, 0, size);
+        dev.queue.submit([enc.finish()]);
+        await out.mapAsync(GPUMapMode.READ);
+        d = new Float32Array(out.getMappedRange().slice(0));
+        out.destroy();
+        let n = 0;
+        for (let i = 0; i < 10752; i++) n += d[i * 4 + 3] > 0;
+        share = n / 10752;
+        diag.filled.push(+share.toFixed(3));
+        diag.focus.push(document.hasFocus() ? 1 : 0);
+        onProgress?.(share);
+      }
+    } finally {
+      CUBE.shot = false;
+      ssrPush();
+    }
+    diag.waited = Math.round(performance.now() - t0);
+    diag.realBinds = SSR.log.realBinds - diag.realBinds;
+    diag.dummyBinds = SSR.log.dummyBinds - diag.dummyBinds;
+    if (!share) return { diag };
+    const part = (from, n) => {
+      const a = [];
+      for (let i = from; i < from + n; i++) a.push(...(d[i * 4 + 3] > 0 ? [0, 1, 2].map((c) => Math.round(d[i * 4 + c] * 1000)) : [null, null, null]));
+      return a;
+    };
+    return { filled: share, faces: part(0, 6144), screen: part(6144, 2304), rays: part(8448, 2304), axes: part(10752, 8), basisValid: d[10752 * 4 + 3] - 1, diag };
+  }
+  // Downloads u2fx-report.json: patch results, the car/reflection shader sources and one cubemap capture
+  async function saveReport(onProgress = null) {
+    const glows = fxGlows();
+    let shot;
+    try { shot = await cubeShot(30000, onProgress); } catch (e) { shot = { error: String(e) }; }
+    const want = /^ps_\d+_vis|vis ssr trace|winter glass|vis cube ibl/;
+    const shaders = [...fx.shaders].map(([hash, x]) => ({ hash, label: x.label, lines: x.code.split('\n').length }));
+    const sources = {};
+    const used = new Set(glows.list.flatMap((g) => [g.vs, g.fs]).map((x) => String(x).split(' ')[1]));
+    for (const [hash, x] of fx.shaders) {
+      if (want.test(String(x.label)) && /ibl_coat|in_garage|coat_|ssr|glass|blur_face/.test(x.code) || used.has(hash)) sources[`${x.label} ${hash}`] = x.code;
+    }
+    const out = { version: GM_VERSION, tune: TUNE.ssr, cubeShot: shot, lightLog: lightLogData(), shadows: SM.log, smoke: { ...FX.log, volume: { state: VOL.state, error: VOL.error, draws: VOL.draws, maps: VOL.maps, air: VOL.air, puffs: VOL.puffs, neonSheets: VOL.sheets, neonSeen: VOL.neonSeen, flushes: VOL.lastFlushes }, puffs: [...FX.groups.values()] }, neon: { roadBelowCar: LIGHT.road?.[0], lightAboveRoad: LIGHT.road?.[1] }, glows, ssr: SSR.log, live: !!ssrCurrentRes(), gpuErrors: SSR.fault, ua: navigator.userAgent, cube: fx.cubeInfo(),
+      page: document.querySelector('script[src*="main.js"]')?.src, shaderCount: fx.shaders.size, patchLog: fx.patchLog, shaders, sources };
+    saveJson('u2fx-report.json', out);
+    const msg = shot.faces ? `Report saved, cubemap captured ${Math.round(shot.filled * 100)}%` : 'Report saved, but no cubemap captured';
+    console.log(`[u2fx] ${msg}`);
+    return msg;
+  }
+  const PROBE_BYTES = 16384;      // the part read back for the check
+  const LIGHT_AT = 11792 * 16;    // light readings: 384 cubemap samples, 16 totals, 64 panel samples
+  const LIGHT_BYTES = 464 * 16;
+  const PROBE_ALL = LIGHT_AT + LIGHT_BYTES + 69 * 16;   // then the light at other cars
+
+  if (typeof window === 'undefined') { globalThis.__u2fxTest = { cubeErr, cubeSamples, CUBE, PATCHES, TUNE, applyPatches }; return; }
 
   // ---- saved live settings (survive reloads) ----
   const SSR_DEFAULTS = JSON.parse(JSON.stringify(TUNE.ssr));
@@ -1150,13 +2909,13 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
 
   const fx = (window.__u2fx = {
     shaders: new Map(),
-    envTextures: [],
     patchLog: [],
     disabled: new Set(ls(OFF_KEY, '[]')),
     overrides: ls(OVERRIDE_KEY, '{}'),
     PATCHES, TUNE,
 
     status() { console.table(this.patchLog); },
+    shadowLog: () => ({ ...SM.log, vertex: SM.log.vertex ? `${SM.log.vertex.length} characters` : null }),
     list() {
       console.table(PATCHES.map((p) => ({ id: p.id, shader: p.label, on: !this.disabled.has(p.id), desc: p.desc })));
     },
@@ -1168,12 +2927,8 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     allOff() { PATCHES.forEach((p) => this.disabled.add(p.id)); localStorage.setItem(OFF_KEY, JSON.stringify([...this.disabled])); console.log('[u2fx] all patches off - reload'); },
     allOn() { this.disabled.clear(); localStorage.removeItem(OFF_KEY); console.log('[u2fx] all patches on - reload'); },
 
-    candidates() {
-      return [...this.shaders.entries()].filter(([, s]) => s.tags.length)
-        .map(([hash, s]) => ({ hash, tags: s.tags.join(','), label: s.label }));
-    },
     table() {
-      console.table([...this.shaders].map(([h, s]) => ({ hash: h, label: s.label, tags: s.tags.join(','), lines: s.code.split('\n').length })));
+      console.table([...this.shaders].map(([h, s]) => ({ hash: h, label: s.label, lines: s.code.split('\n').length })));
     },
     show(hash) { console.log(this.shaders.get(hash)?.code ?? '(no such hash)'); },
     save(hash) {
@@ -1185,23 +2940,80 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     },
     setOverride(hash, wgsl) { this.overrides[hash] = wgsl; localStorage.setItem(OVERRIDE_KEY, JSON.stringify(this.overrides)); console.log(`[u2fx] override saved for ${hash}; reload`); },
     clearOverride(hash) { delete this.overrides[hash]; localStorage.setItem(OVERRIDE_KEY, JSON.stringify(this.overrides)); },
-    download() {
-      const out = { shaders: Object.fromEntries(this.shaders), envTextures: this.envTextures };
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
-      a.download = `u2fx-dump-${Date.now()}.json`;
-      a.click();
-    },
   });
 
-  const tagShader = (code) => {
-    const t = [];
-    if (/texture_cube/.test(code)) t.push('cube');
-    if (/texture_2d_array/.test(code)) t.push('2d_array');
-    if (/reflect\s*\(/.test(code)) t.push('reflect()');
-    if (/textureSampleCompare|texture_depth/.test(code)) t.push('depth');
-    return t;
+  // ---- compare: your tweaks against the original game or a saved preset ----------
+  // The game's own pipelines are kept next to the patched ones, so "original" really is the unmodded shader. For a split
+  // screen every patched draw is made twice, each clipped to its own side. 0 = your tweaks, 1 = the other side, 2 = split.
+  const PRESET_KEY = 'u2fx.preset';
+  const CMP = {
+    mode: 0, with: 'original', at: 0.5,
+    preset: null, savedAt: null, car: null,
+    code: new WeakMap(),        // patched GPUShaderModule -> the game's own descriptor of it
+    recs: new Map(),            // patched pipeline -> { dev, desc, label, orig, state }
+    waiting: 0, failed: 0,
+    cur: null, pass: null,      // while splitting: how to draw the other side, and in which pass
+    whole(what) { return this.mode === 1 && this.with === what; },
+    // Settings for the two buffers: yours, and the preset while it's being compared
+    sets() { return [TUNE.ssr, this.mode && this.with === 'preset' && this.preset ? this.live() : null]; },
+    // A debug view applies to both sides. Taillights belong to the car the preset was saved in, so on another car they stay yours
+    live() {
+      const own = this.car === car.model ? [] : lampKeys();
+      return { ...this.preset, ...Object.fromEntries(['debug', ...own].map((k) => [k, TUNE.ssr[k]])) };
+    },
+    side(mode) { return this.mode === mode ? this.sets()[1] : null; },
   };
+  try {
+    const p = JSON.parse(localStorage.getItem(PRESET_KEY) || 'null');
+    if (p?.ssr) { CMP.preset = { ...SSR_DEFAULTS, ...ssrClean(p.ssr) }; CMP.savedAt = p.at ?? null; CMP.car = p.car ?? null; }
+  } catch { /* ignore */ }
+  function cmpNote(pipe, dev, desc) {          // called for every pipeline the game makes
+    const fm = desc?.fragment?.module;
+    const own = fm && CMP.code.get(fm);
+    if (!own) return;
+    const rec = { dev, desc: { ...desc }, own, label: own.label, orig: null, state: 0 };
+    CMP.recs.set(pipe, rec);
+    if (CMP.mode && CMP.with === 'original') cmpOrig(rec);
+  }
+  function cmpOrig(rec) {                      // make the game's own version of a pipeline
+    if (rec.state) return;
+    rec.state = 1;
+    CMP.waiting++;
+    const { dev, desc, own } = rec;
+    const mod = (CMP.mods ??= new WeakMap()).get(own) ?? origCreateShaderModule.call(dev, own);
+    CMP.mods.set(own, mod);
+    const swap = (st) => (st?.module === desc.fragment.module ? { ...st, module: mod } : st);
+    origCreateRenderPipelineAsync.call(dev, { ...desc, vertex: swap(desc.vertex), fragment: swap(desc.fragment) }).then(
+      (p) => { rec.orig = p; }, (e) => { CMP.failed++; console.error('[u2fx] original version of', rec.label, 'failed:', e?.message ?? e); },
+    ).finally(() => { CMP.waiting--; });
+  }
+  function cmpSet({ mode, with: other, at } = {}) {
+    if (other === 'original' || (other === 'preset' && CMP.preset)) CMP.with = other;
+    if (mode === 0 || mode === 1 || mode === 2) CMP.mode = mode;
+    if (Number.isFinite(at)) CMP.at = Math.min(0.95, Math.max(0.05, at));
+    CMP.cur = null;
+    if (CMP.mode && CMP.with === 'original') for (const rec of CMP.recs.values()) cmpOrig(rec);
+    ssrPush();
+  }
+  function cmpSave() {
+    CMP.preset = { ...TUNE.ssr, debug: 0 };
+    CMP.savedAt = Date.now();
+    CMP.car = car.model;
+    let kept = true;
+    try { localStorage.setItem(PRESET_KEY, JSON.stringify({ at: CMP.savedAt, car: CMP.car, ssr: CMP.preset })); } catch { kept = false; }
+    ssrPush();
+    console.log('[u2fx] preset saved');
+    return kept;
+  }
+  function cmpLoad() { if (CMP.preset) fx.ssrSet(CMP.live(), true); }
+  // How the other side of the split draws with this pipeline: { pipe, i, bg }, or null if both sides are the same
+  function cmpOther(rec, pipe, at, i, group) {
+    if (CMP.mode !== 2 || !at || rec.label.startsWith('vis cube')) return null;     // the blurred cubemap is one picture for the whole screen
+    if (!/^vis (composite|ssr)/.test(rec.label) && !(SSR.hist && at.w === SSR.hist.w && at.h === SSR.hist.h)) return null;
+    const line = rec.label.startsWith('vis composite') ? 1 : 0;       // leaves a thin black line between the sides
+    if (CMP.with === 'original') return rec.orig ? { pipe: rec.orig, back: pipe, line, at } : null;
+    return group ? { pipe, back: null, line, at, i, bg: group(1), bgBack: group(0) } : null;
+  }
 
   // ---- car SSR plumbing state ------------------------------------------------
   const VISU_BYTES = 3264; // size of the VisU uniform we read (through the cubemap basis)
@@ -1214,11 +3026,14 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     parts: { U: null, hiz: null, pyr: null }, // latest captured { v, src, frame, n }
     declared: {},               // shader label -> kinds it declares (for ssrStatus)
     frame: 0,
-    carPipes: new WeakMap(),    // GPURenderPipeline -> 'auto' | 'explicit'
+    carPipes: new WeakMap(),    // GPURenderPipeline -> 'auto' | 'explicit' | 'plain'
+    plainModules: new WeakSet(), // car shaders our patches didn't fit: drawn as the game made them, but still followed for shadows and smoke
     ver: 0,                     // bumps whenever a captured part changes
     cache: new WeakMap(), EXPL: {},
     bgl: null, sampler: null, params: null, paramsOff: null, dummy: null,
-    log: { carPipelines: 0, captured: 0, realBinds: 0, dummyBinds: 0, error: null },
+    fresh: true,                // the game finished a picture, so the next car it draws starts a new one
+    gameFrame: -1e9,
+    log: { carPipelines: 0, plainPipelines: 0, captured: 0, realBinds: 0, dummyBinds: 0, error: null },
   };
 
   // Dirt builds up over time (the script can't read speed); rain washes it visually in the shader.
@@ -1227,18 +3042,30 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     if (!(t.dirtBuild > 0)) return t.dirt;
     return t.dirt * Math.min(1, (performance.now() - dirtStart) / (t.dirtBuild * 60000));
   }
+  // Droplet animation clock (seconds); wraps hourly so the shader keeps sub-millisecond precision.
+  const DROP_TIME_OFFSET = 504;   // byte offset of U2fxP.w.z
+  const dropClock = () => (performance.now() / 1000) % 3600;
+  const dropTimeBuf = new Float32Array(1);
+  function dropTick() {
+    dropTimeBuf[0] = dropClock();
+    CMP.sets().forEach((t, i) => {
+      if (!(t?.dropsMode > 0.5)) return;
+      SSR.dev.queue.writeBuffer(SSR.params[i], DROP_TIME_OFFSET, dropTimeBuf);
+      SSR.dev.queue.writeBuffer(SSR.paramsOff[i], DROP_TIME_OFFSET, dropTimeBuf);
+    });
+  }
   function ssrParamData(t) {
     return new Float32Array([
       t.enabled, t.strength, t.gain, t.startOffset,
       t.maxDist, t.steps, t.thickness, t.maxCamDist,
       t.lod, t.cap, t.cubeGain, t.jitter,
-      t.debug, t.stockRefl, t.reflGain, 0,
+      t.debug, t.stockRefl, t.reflGain, t.otherCars,
       t.scatter, t.scatterLod, t.scatterThresh, t.cubeScatter,
       t.peel, t.peelFreq, t.wave, t.waveFreq,
-      t.under, t.underShift, t.underLod, t.underDist,
+      t.under, t.underDepth, t.underLod, CUBE.shot ? 1 : 0,
       ssrDirtNow(t), t.dirtHeight, t.dirtScale, t.dirtRear,
-      t.dropGain, t.dropDist, t.dropWetMin, t.flakeGain,
-      t.bounce, t.bounceLod, t.bounceReach, t.horizon,
+      t.dropGain, t.dropsWind, t.otherEase, t.flakeGain,
+      t.bounce, t.bounceSoft, t.bounceWide, t.horizon,
       t.highlights, t.hlShine, t.hlLamps, t.hlBeams,
       t.shineWarp, t.peelBlur, t.peelFade, t.flakeDist,
       t.history, t.histMemory, t.histBlend, t.histTol,
@@ -1249,6 +3076,13 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       t.grooves, t.groovePeriod, t.grooveStrength, t.grooveProfile,
       t.lensRefl, t.lensF0, t.lensHL, t.lensBlur,
       ...Array.from({ length: 10 }, (_, i) => [t[`bulb${i}y`], t[`bulb${i}z`], t[`bulb${i}r`], t[`bulb${i}i`]]).flat(),
+      t.dropsMode, t.dropsSize, t.dropsDensity, t.dropsLens,
+      t.dropsRefl, t.dropsRun, t.dropsRunSpeed, t.dropsFar,
+      t.dropsDry, t.dropsGlass, dropClock(), t.dropsDist,
+      t.sceneLight, t.sceneRef, t.lampLight, t.sceneMin,
+      ...lightRows(t, LIGHT.now),
+      ...glowRows(t, LIGHT),
+      t.neonBounce, 0, 0, 0,
     ]);
   }
   function ssrInit(dev) {
@@ -1278,13 +3112,17 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
         { binding: 6, visibility: F, texture: { sampleType: 'unfilterable-float' } },
         { binding: 7, visibility: F, storageTexture: { access: 'write-only', format: 'rgba16float' } },
         { binding: 8, visibility: F, storageTexture: { access: 'write-only', format: 'rgba32float' } },
+        { binding: 9, visibility: F, buffer: { type: 'storage' } },
       ],
     });
     SSR.sampler = dev.createSampler({ label: 'u2fx ssr smp', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
-    SSR.params = dev.createBuffer({ label: 'u2fx ssr params', size: 464, usage: U.UNIFORM | U.COPY_DST });
-    SSR.paramsOff = dev.createBuffer({ label: 'u2fx ssr params off', size: 464, usage: U.UNIFORM | U.COPY_DST });
-    dev.queue.writeBuffer(SSR.params, 0, ssrParamData(TUNE.ssr));
-    dev.queue.writeBuffer(SSR.paramsOff, 0, ssrParamData({ ...TUNE.ssr, enabled: -1 }));
+    // [your tweaks, the preset you compare with]
+    SSR.params = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params ${i}`, size: 736, usage: U.UNIFORM | U.COPY_DST }));
+    SSR.paramsOff = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params off ${i}`, size: 736, usage: U.UNIFORM | U.COPY_DST }));
+    SSR.probe = dev.createBuffer({ label: 'u2fx cube probe', size: PROBE_ALL, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    SSR.dummyProbe = dev.createBuffer({ label: 'u2fx cube probe off', size: PROBE_ALL, usage: U.STORAGE });
+    SSR.staging = [0, 1, 2, 3].map((i) => ({ busy: false, buf: dev.createBuffer({ label: `u2fx cube probe read ${i}`, size: PROBE_BYTES, usage: U.MAP_READ | U.COPY_DST }) }));
+    ssrPush();
     // Dummy resources so car pipelines always have a valid group 3 (garage, menus, before SSR exists).
     const tex = () => dev.createTexture({ size: [1, 1], format: 'rgba16float', usage: T.TEXTURE_BINDING }).createView();
     SSR.dummy = { buf: dev.createBuffer({ size: VISU_BYTES, usage: U.UNIFORM }), off: 0, hiz: tex(), pyr: tex() };
@@ -1294,7 +3132,6 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
 
   // ---- reflection history textures (ping-pong at the car pass's render size) ----
   SSR.hist = null;      // { w, h, C: [view, view], P: [view, view], tex: [...] }
-  SSR.histVer = 0;
   SSR.parity = 0;       // read index this frame; write index = 1 - parity
   // The car is also drawn into smaller passes (e.g. reflection cubemap faces). History only follows the
   // largest pass seen recently, and old textures are destroyed some frames later (never while in flight).
@@ -1325,25 +3162,43 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     const mk = (format, i) => SSR.dev.createTexture({ label: `u2fx hist ${format} ${i}`, size: [w, h], format, usage });
     const tex = [mk('rgba16float', 0), mk('rgba16float', 1), mk('rgba32float', 0), mk('rgba32float', 1)];
     SSR.hist = { w, h, tex, C: [tex[0].createView(), tex[1].createView()], P: [tex[2].createView(), tex[3].createView()] };
-    SSR.histVer++;
-    ssrClearHist(0); ssrClearHist(1);
-  }
-  function ssrClearHist(i) {
-    if (!SSR.hist) return;
+    SSR.ver++;
     const enc = SSR.dev.createCommandEncoder({ label: 'u2fx hist clear' });
+    ssrClearHist(enc, 0);
+    ssrClearHist(enc, 1);
+    SSR.dev.queue.submit([enc.finish()]);
+  }
+  function ssrClearHist(enc, i) {
     const z = { r: 0, g: 0, b: 0, a: 0 };
-    enc.beginRenderPass({ colorAttachments: [
+    origBeginRenderPass.call(enc, { label: 'u2fx hist clear', colorAttachments: [
       { view: SSR.hist.C[i], loadOp: 'clear', storeOp: 'store', clearValue: z },
       { view: SSR.hist.P[i], loadOp: 'clear', storeOp: 'store', clearValue: z },
     ] }).end();
+  }
+  // Everything the script does once per frame of the GAME, in one command list sent before the game's own. Called when the
+  // game starts drawing cars for a new picture; the browser's clock runs at another speed, so it's only the fallback.
+  function gameFrame() {
+    SSR.gameFrame = SSR.frame;
+    if (!SSR.dev || SSR.allOff || CMP.whole('original')) return;
+    SM.log.frames++;
+    dropTick();
+    const enc = SSR.dev.createCommandEncoder({ label: 'u2fx frame' });
+    if (SSR.hist) {                       // swap history: last frame's output becomes this frame's input
+      SSR.parity = 1 - SSR.parity;
+      ssrClearHist(enc, 1 - SSR.parity);
+    }
+    const after = lightTick(enc);
+    carLightTick(enc);
     SSR.dev.queue.submit([enc.finish()]);
+    after?.();
+    cubeTick();
   }
   function ssrHistViews(par) {
     if (!SSR.hist) return SSR.dummyHist;
     return { inC: SSR.hist.C[par], inP: SSR.hist.P[par], outC: SSR.hist.C[1 - par], outP: SSR.hist.P[1 - par] };
   }
 
-  function ssrMakeBG(layout, r, paramsBuf, h) {
+  function ssrMakeBG(layout, r, paramsBuf, h, probe = SSR.dummyProbe) {
     return origCreateBindGroup.call(SSR.dev, {
       label: 'u2fx car ssr bg',
       layout,
@@ -1357,6 +3212,7 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
         { binding: 6, resource: h.inP },
         { binding: 7, resource: h.outC },
         { binding: 8, resource: h.outP },
+        { binding: 9, resource: { buffer: probe } },
       ],
     });
   }
@@ -1364,47 +3220,1480 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   // Returns the bind group to put in slot 3 for this car pipeline.
   // The first real bind group per layout is validated asynchronously; until it
   // passes we bind the dummy (SSR off), and if it fails we stay on the dummy.
-  function ssrBindGroup(pipe, kind, useHist) {
+  function ssrBindGroup(pipe, kind, useHist, set = 0) {       // set: 0 = your tweaks, 1 = the preset
     const key = kind === 'explicit' ? SSR.EXPL : pipe;
     let c = SSR.cache.get(key);
     if (!c) {
       const layout = kind === 'explicit' ? SSR.bgl : pipe.getBindGroupLayout(3);
-      c = { layout, dummyBG: ssrMakeBG(layout, SSR.dummy, SSR.paramsOff, SSR.dummyHist), realBG: null, realVer: '', trust: undefined, testing: false, failVer: '' };
+      c = { layout, dummyBG: SSR.paramsOff.map((b) => ssrMakeBG(layout, SSR.dummy, b, SSR.dummyHist)), realBG: null, realVer: -1, trust: undefined, testing: false, failVer: -1 };
       SSR.cache.set(key, c);
     }
     const R = ssrCurrentRes();
-    const ver = `${SSR.ver}:${SSR.histVer}`;
-    if (!R || c.failVer === ver || SSR.allOff) { SSR.log.dummyBinds++; return c.dummyBG; }
-    const makeBoth = () => [
-      ssrMakeBG(c.layout, R, SSR.params, ssrHistViews(0)),
-      ssrMakeBG(c.layout, R, SSR.params, ssrHistViews(1)),
-      ssrMakeBG(c.layout, R, SSR.params, SSR.dummyHist),      // passes that aren't the main view
-    ];
+    const ver = SSR.ver;            // goes up with every new input or history texture
+    if (!R || c.failVer === ver || SSR.allOff) { SSR.log.dummyBinds++; return c.dummyBG[set]; }
+    const makeAll = () => SSR.params.map((b) => [
+      ssrMakeBG(c.layout, R, b, ssrHistViews(0), SSR.probe),
+      ssrMakeBG(c.layout, R, b, ssrHistViews(1), SSR.probe),
+      ssrMakeBG(c.layout, R, b, SSR.dummyHist),               // passes that aren't the main view
+    ]);
     if (c.realVer !== ver) {
       if (c.trust === undefined) {
-        if (c.testing) { SSR.log.dummyBinds++; return c.dummyBG; }
+        if (c.testing) { SSR.log.dummyBinds++; return c.dummyBG[set]; }
         c.testing = true;
         SSR.dev.pushErrorScope('validation');
-        c.realBG = makeBoth();
+        c.realBG = makeAll();
         c.realVer = ver;
         const testedVer = ver;
         SSR.dev.popErrorScope().then((err) => {
           c.testing = false;
           if (err) {
-            c.failVer = testedVer; c.realVer = '';   // retried automatically if a different input gets captured
+            c.failVer = testedVer; c.realVer = -1;   // retried automatically if a different input gets captured
             SSR.log.error = err.message;
             console.error('[u2fx] car SSR bind group rejected (will retry on new inputs):', err.message);
           } else { c.trust = true; console.log('[u2fx] car SSR live'); }
         });
         SSR.log.dummyBinds++;
-        return c.dummyBG;
+        return c.dummyBG[set];
       }
-      c.realBG = makeBoth();
+      c.realBG = makeAll();
       c.realVer = ver;
     }
-    if (c.trust) { SSR.log.realBinds++; return c.realBG[useHist ? SSR.parity : 2]; }
+    if (c.trust) { SSR.log.realBinds++; return c.realBG[set][useHist ? SSR.parity : 2]; }
     SSR.log.dummyBinds++;
-    return c.dummyBG;
+    return c.dummyBG[set];
+  }
+
+  // ---- car shadow maps ---------------------------------------------------------
+  // The car's own draw calls are noted while the game draws its main view, then repeated once from the lights' point of
+  // view. Everything stays on the GPU: a small compute step picks the lights and cars, nothing is read back.
+  const SM_SETUP_WGSL = CAR_SSR_WGSL.slice(0, CAR_SSR_WGSL.indexOf('@group(3) @binding(0)')) + SM_STRUCTS + /* wgsl */ `
+@group(0) @binding(0) var<uniform> U2V: U2fxVis;
+@group(0) @binding(1) var<storage, read_write> S: U2fxTiles;
+const W = vec3f(0.299, 0.587, 0.114);
+@compute @workgroup_size(1) fn main() {
+  let cam0 = vec3f(S.v0.w, S.v1.w, S.v2.w);                                    // the camera when the last maps were drawn
+  let fresh = S.h.x >= 0.0 && (U2V.misc.x - S.h.x + 65536.0) % 65536.0 < 30.0;
+  S.h = vec4f(U2V.misc.x, 0.0, S.h.z, 0.0);
+  let reach = max(S.h.z, 0.5);
+  S.v0 = vec4f(U2V.view[0].xyz, U2V.cam.x);
+  S.v1 = vec4f(U2V.view[1].xyz, U2V.cam.y);
+  S.v2 = vec4f(U2V.view[2].xyz, U2V.cam.z);
+  S.p = vec4f(1.0 / U2V.pad[0].x, 1.0 / U2V.pad[1].y, U2V.pad[2].x, U2V.pad[2].y);
+  if ((U2V.counts.x & 512u) == 0u || U2V.env0.w >= 0.5) {                      // only out in the world, at night
+    for (var k = 0u; k < ${SM_N}u; k++) { S.t[k].m = vec4f(0.0); }
+    return;
+  }
+  // Lamp memory: match the game's list by position, keep what's missing for lampHold seconds, then fade it over lampFade
+  let dt = clamp(U2V.padHdr.z, 0.002, 0.1);
+  let now = min(U2V.counts.w, 16u);
+  var used = 0u;
+  var known = 0u;
+  for (var turn = 0u; turn < 2u; turn++) {                                     // first the lamps we know, then new ones take the least useful places
+    for (var j = 0u; j < now; j++) {
+      if ((known & (1u << j)) != 0u) { continue; }
+      let L = U2V.lamps[j];
+      var at = ${SM_LAMPS}u;
+      var near = 1.0;
+      var free = 0u;
+      var least = 1e9;
+      for (var i = 0u; i < ${SM_LAMPS}u; i++) {
+        if ((used & (1u << i)) != 0u) { continue; }
+        let M = S.l[i];
+        let d = length(M.pr.xyz - L.pr.xyz);
+        if (M.cd.w > 0.0 && d < near) { near = d; at = i; }
+        let keep = M.cd.w / (1.0 + 0.02 * length(M.pr.xyz - U2V.cam.xyz));     // of the lamps that are gone, the furthest goes first
+        if (keep < least) { least = keep; free = i; }
+      }
+      if (at < ${SM_LAMPS}u) {
+        let old = S.l[at].cd;
+        let k = select(1.0 - exp(-dt), 1.0, dot(L.cd.rgb, W) >= dot(old.rgb, W));     // the game may dim a lamp just before it drops it
+        S.l[at] = U2fxMem(L.pr, vec4f(mix(old.rgb, L.cd.rgb, k), min(old.w + dt / 0.35, 1.0)), vec4f(0.0));
+      } else if (turn == 1u) {
+        at = free;
+        S.l[at] = U2fxMem(L.pr, vec4f(L.cd.rgb, min(dt / 0.35, 1.0)), vec4f(0.0));
+      } else { continue; }
+      used |= 1u << at;
+      known |= 1u << j;
+    }
+  }
+  for (var i = 0u; i < ${SM_LAMPS}u; i++) {
+    if ((used & (1u << i)) != 0u || S.l[i].cd.w <= 0.0) { continue; }
+    let v = S.l[i].pr.xyz - U2V.cam.xyz;
+    let s = (U2V.view * vec4f(v, 0.0)).xyz;
+    let seen = s.z > 0.0 && abs(s.x) * U2V.pad[0].x < s.z * 0.95 && abs(s.y) * U2V.pad[1].y < s.z * 0.95;
+    let close = !seen && S.g.y > 0.0 && length(v) < 60.0;                      // it only left the picture; a street lamp is still there
+    let gone = S.l[i].m.x + select(dt, dt * 0.2, close);
+    S.l[i].m.x = gone;
+    let away = length(v) > 120.0;                    // moved elsewhere (reset, new race)
+    if (away) { S.l[i].cd.w = 0.0; }
+    else if (gone > S.g.y) { S.l[i].cd.w = max(S.l[i].cd.w - select(dt, dt * 0.4, close) / max(S.g.z, 0.05), 0.0); }
+  }
+  // Which pair (car, light) each slot held last time. Cars and headlights are found again by where they were
+  var held: array<vec2u, ${SM_N}>;                                               // car + 1, light + 1; 0 = free
+  for (var k = 0u; k < ${SM_N}u; k++) {
+    let T = S.t[k];
+    if (!fresh || T.m.z <= 0.0 || T.m.y < 0.5) { S.t[k].m = vec4f(0.0); continue; }
+    let o = T.o.xyz + cam0;
+    let c = T.c.xyz + cam0;
+    var h = vec2u(0u);
+    var near = 4.0;
+    for (var i = 0u; i < min(U2V.coverMeta.z, 12u); i++) {
+      let d = length(U2V.cars[i].posW.xyz - c);
+      if (U2V.cars[i].fwdL.w >= 0.5 && d < near) { near = d; h.x = i + 1u; }
+    }
+    let j = u32(T.m.y + 0.5);
+    if (j <= ${SM_LAMPS}u) {
+      if (S.l[j - 1u].cd.w > 0.0 && length(S.l[j - 1u].pr.xyz - o) < 1.5) { h.y = j; }
+    } else {
+      near = 4.0;
+      for (var i = 0u; i < min(U2V.counts.z, 8u); i++) {
+        let d = length(U2V.beams[i].org.xyz - o);
+        if (d < near) { near = d; h.y = ${SM_LAMPS + 1}u + i; }
+      }
+    }
+    for (var i = 0u; i < k; i++) { if (all(held[i] == h)) { h.y = 0u; } }
+    if (h.x == 0u || h.y == 0u) { S.t[k].m = vec4f(0.0); } else { held[k] = h; }
+  }
+  var best: array<vec4f, ${SM_N}>;                                               // the most useful pairs with a lamp: score, car, light
+  var bestb: array<vec4f, ${SM_BEAMS}>;                                               // same for headlights, which only get a few places
+  let nc = min(U2V.coverMeta.z, 12u);
+  for (var i = 0u; i < nc; i++) {
+    let C = U2V.cars[i];
+    if (C.fwdL.w < 0.5) { continue; }
+    let R = max(C.fwdL.w * 1.12 + 0.35, 2.7);
+    let own = U2V.carPos.w > 0.0 && length(C.posW.xyz - U2V.carPos.xyz) < 1.5;
+    let away = C.posW.xyz - U2V.cam.xyz;
+    let far = dot(away, away);
+    if (far > 4900.0) { continue; }
+    let worth = select(1.0, 3.0, own) / (1.0 + far / 300.0);
+    for (var j = 0u; j < ${SM_LAMPS + 8}u; j++) {
+      var score = 0.0;
+      if (j < ${SM_LAMPS}u) {
+        let L = S.l[j];
+        if (L.cd.w <= 0.0) { continue; }
+        let v = L.pr.xyz - C.posW.xyz;
+        let d = length(v);
+        let r = min(clamp(L.pr.w * 0.72, 10.0, 32.0) * reach, 60.0);
+        if (d >= r || d < R * 1.1 || v.z <= 0.0) { continue; }
+        score = L.cd.w * dot(L.cd.rgb, W) * (1.0 - smoothstep(r * 0.35, r, d)) / (1.0 + d * d * 0.015 / (reach * reach)) * smoothstep(0.0, 0.35, v.z * reach / d) * v.z / d;
+      } else {
+        if (j - ${SM_LAMPS}u >= min(U2V.counts.z, 8u)) { continue; }
+        let B = U2V.beams[j - ${SM_LAMPS}u];
+        let q = B.m * vec4f(C.posW.xyz, 1.0);
+        if (q.w < R || q.w > 45.0 || length(B.org.xyz - C.posW.xyz) < R * 1.1) { continue; }   // too close = the car carrying the light
+        score = dot(B.col.rgb, W) * (1.0 - smoothstep(0.7, 1.3, length(q.xy / q.w))) / (1.0 + q.w * q.w / 121.0);
+      }
+      score *= worth;
+      if (!(score > 0.002)) { continue; }
+      for (var k = 0u; k < ${SM_N}u; k++) { if (all(held[k] == vec2u(i + 1u, j + 1u))) { score *= 1.5; } }     // no swapping back and forth
+      var x = vec4f(score, f32(i), f32(j), 0.0);
+      if (j < ${SM_LAMPS}u) {
+        for (var k = 0u; k < ${SM_N}u; k++) { if (x.x > best[k].x) { let y = best[k]; best[k] = x; x = y; } }
+      } else {
+        for (var k = 0u; k < ${SM_BEAMS}u; k++) { if (x.x > bestb[k].x) { let y = bestb[k]; bestb[k] = x; x = y; } }
+      }
+    }
+  }
+  var want: array<vec4f, ${SM_N}>;
+  var nw = 0u;
+  for (var k = 0u; k < ${SM_BEAMS}u; k++) { if (bestb[k].x > 0.0) { want[nw] = bestb[k]; nw++; } }
+  for (var k = 0u; k < ${SM_N}u && nw < ${SM_N}u; k++) { if (best[k].x > 0.0) { want[nw] = best[k]; nw++; } }
+  // A slot in use fades in or out; a new pair has to wait until one is free, so no shadow is ever cut off for another
+  var show: array<f32, ${SM_N}>;
+  for (var k = 0u; k < ${SM_N}u; k++) {
+    if (held[k].x == 0u) { continue; }
+    var there = false;
+    for (var i = 0u; i < nw; i++) {
+      if (all(held[k] == vec2u(want[i].yz) + 1u)) { there = true; show[k] = saturate((want[i].x - 0.002) / 0.006); want[i].x = 0.0; }
+    }
+    let was = S.t[k].m.z;
+    if (there) { S.t[k].m.z = min(was + dt / 0.3, 1.0); } else { S.t[k].m.z = was - dt / 0.6; show[k] = 1.0; }
+    if (S.t[k].m.z <= 0.0) { held[k] = vec2u(0u); }
+  }
+  for (var i = 0u; i < nw; i++) {
+    if (want[i].x <= 0.0) { continue; }
+    for (var k = 0u; k < ${SM_N}u; k++) {
+      if (held[k].x != 0u) { continue; }
+      held[k] = vec2u(want[i].yz) + 1u;
+      S.t[k].m.z = min(dt / 0.3, 1.0);
+      show[k] = saturate((want[i].x - 0.002) / 0.006);
+      break;
+    }
+  }
+  var n = 0u;
+  for (var k = 0u; k < ${SM_N}u; k++) {
+    if (held[k].x == 0u) { S.t[k].m = vec4f(0.0); continue; }
+    let C = U2V.cars[held[k].x - 1u];
+    let j = held[k].y - 1u;
+    var at = vec3f(0.0);
+    var size = 0.4;
+    if (j < ${SM_LAMPS}u) { at = S.l[j].pr.xyz; } else { at = U2V.beams[j - ${SM_LAMPS}u].org.xyz; size = 0.12; }
+    let R = max(C.fwdL.w * 1.12 + 0.35, 2.7);
+    let c = C.posW.xyz - U2V.cam.xyz;
+    let o = at - U2V.cam.xyz;
+    let D = length(c - o);
+    if (D < R * 1.05) { S.t[k].m = vec4f(0.0); continue; }                     // the light is inside the car's own space
+    let l = (c - o) / D;
+    let sg = select(-1.0, 1.0, l.z >= 0.0);
+    let a = -1.0 / (sg + l.z);
+    let e = l.x * l.y * a;
+    let r = vec3f(1.0 + sg * l.x * l.x * a, sg * e, -sg * l.x);
+    let u = vec3f(e, sg + l.y * l.y * a, -l.y);
+    let z = S.t[k].m.z;
+    S.t[k] = U2fxTile(vec4f(o, size), vec4f(r, sqrt(max(D * D - R * R, 0.01)) / R), vec4f(u, max(D - R, 0.2)), vec4f(l, D + R), vec4f(c, R),
+      vec4f(max(z * z * (3.0 - 2.0 * z) * show[k], 1e-4), f32(j + 1u), z, 0.0));
+    n = k + 1u;
+  }
+  S.h.y = f32(n);
+}
+`;
+  // The car's vertex shader, with its result turned from the camera's view to each light's. One instance = one light.
+  function smVertex(code, entry) {
+    const m = code.match(new RegExp(`@vertex\\s+fn\\s+${entry ?? '(?:vs_main|\\w+)'}\\s*\\(([^{]*?)\\)\\s*->\\s*VOut\\s*\\{`));
+    if (!m || /@group\(1\)/.test(code) || /@location/.test(m[1])) return null;
+    const args = [...m[1].matchAll(/@builtin\((\w+)\)\s*(\w+)\s*:\s*u32/g)];
+    if (!args.length || args.some((a) => a[1] !== 'vertex_index' && a[1] !== 'instance_index')) return null;
+    const own = `fn u2fx_car_vs(${args.map((a) => `${a[2]}: u32`).join(', ')}) -> VOut {`;
+    return code.replace(m[0], () => own) + SM_STRUCTS + /* wgsl */ `
+@group(1) @binding(0) var<storage, read> U2S: U2fxTiles;
+struct U2fxShadowV { @builtin(position) pos: vec4f, @location(0) q: vec3f }
+@vertex fn u2fx_shadow_vs(@builtin(vertex_index) u2fx_v: u32, @builtin(instance_index) u2fx_i: u32) -> U2fxShadowV {
+  var o: U2fxShadowV;
+  o.pos = vec4f(0.0, 0.0, -1.0, 1.0);                                          // clipped away
+  let k = u2fx_i % ${SM_N}u;
+  if (k >= u32(U2S.h.y) || U2S.t[k].m.x <= 0.0) { return o; }
+  let c = u2fx_car_vs(${args.map((a) => (a[1] === 'vertex_index' ? 'u2fx_v' : `u2fx_i / ${SM_N}u`)).join(', ')}).pos;
+  let v = vec3f((c.xy - U2S.p.zw * c.w) * U2S.p.xy, c.w);
+  let p = vec3f(dot(U2S.v0.xyz, v), dot(U2S.v1.xyz, v), dot(U2S.v2.xyz, v));
+  let T = U2S.t[k];
+  if (length(p - T.c.xyz) > T.c.w * 1.6) { return o; }                         // another car
+  let q = p - T.o.xyz;
+  let z = dot(q, T.f.xyz);
+  let xy = vec2f(dot(q, T.r.xyz), dot(q, T.u.xyz)) * T.r.w;
+  let at = vec2f(f32(k % ${SM_COLS}u) * 2.0 + 1.0, f32(k / ${SM_COLS}u) * 2.0 + 1.0) * vec2f(${f(1 / SM_COLS)}, ${f(1 / SM_ROWS)});
+  o.pos = vec4f(xy * vec2f(${f(1 / SM_COLS)}, ${f(1 / SM_ROWS)}) + vec2f(at.x - 1.0, 1.0 - at.y) * z, (z - T.u.w) * T.f.w / (T.f.w - T.u.w), z);
+  o.q = vec3f(xy, z);
+  return o;
+}
+@fragment fn u2fx_shadow_fs(i: U2fxShadowV) {
+  if (any(abs(i.q.xy) > vec2f(i.q.z))) { discard; }                           // over the edge of this light's picture
+}
+`;
+  }
+  const SM = {
+    vsCode: new WeakMap(),      // vertex GPUShaderModule -> its text
+    pipes: new WeakMap(),       // the game's car pipeline -> { pipe } once ready, null if it can't be used
+    mods: new WeakMap(),        // vertex GPUShaderModule -> { mod: our copy, made: pipelines using it }
+    ids: new WeakMap(), nextId: 1,
+    names: new WeakMap(),       // GPUShaderModule -> its label, for the report
+    comp: new WeakSet(),        // final picture modules and pipelines reading the maps
+    compPipes: new WeakSet(),
+    on: false, off: false, trust: undefined, fresh: true, frame: -1, ver: -1, pass: null, draws: [],
+    log: { pipelines: 0, unusable: 0, draws: 0, maps: 0, frames: 0, pictures: 0, missed: 0, state: 'waiting for a car', error: null, vertex: null },
+  };
+  const smUsed = () => !SM.off && !fx.disabled.has('car-shadows');
+  function smFail(msg) {
+    SM.off = true;
+    SM.on = false;
+    SM.log.state = 'off after an error';
+    SM.log.error = String(msg).slice(0, 600);
+    console.error('[u2fx] car shadows switched off:', msg);
+    try { SM.dev.queue.writeBuffer(SM.tiles, 0, new Float32Array([-1, 0, 0, 0])); } catch { /* ignore */ }
+  }
+  function smPush() {          // the shadow settings apply at once
+    if (!SM.dev) return;
+    const row = (t) => new Float32Array([t.lampShadows, t.headShadows, t.selfShade, t.shadowFill, t.glowWorld, t.lampHold, t.lampFade, t.debug, t.lampReach, t.smokeHide, t.smokeLight, 0]);
+    const own = row(CMP.side(1) ?? TUNE.ssr);                                   // one lamp memory for both sides
+    SM.dev.queue.writeBuffer(SM.tiles, 80, own, 0, 8);
+    SM.dev.queue.writeBuffer(SM.tiles, 8, own, 8, 1);
+    SM.sets.forEach((b, i) => { const t = CMP.sets()[i]; if (t) SM.dev.queue.writeBuffer(b, 0, row(t)); });
+  }
+  function smBind() {          // what the final picture reads: shadows, settings, smoke
+    SM.readBg = SM.sets.map((buffer) => origCreateBindGroup.call(SM.dev, { label: 'u2fx shadow read', layout: SM.readBgl, entries: [{ binding: 0, resource: { buffer: SM.tiles } }, { binding: 1, resource: { buffer: SM.depth } }, { binding: 2, resource: { buffer } }, { binding: 3, resource: { buffer: FX.buf ?? FX.none } }, { binding: 4, resource: { buffer: VOL.buf ?? FX.none } }] }));
+  }
+  function smInit(dev) {
+    if (SM.dev) return;
+    SM.dev = dev;
+    const B = GPUBufferUsage, F = GPUShaderStage.FRAGMENT, V = GPUShaderStage.VERTEX, C = GPUShaderStage.COMPUTE;
+    const ro = { type: 'read-only-storage' };
+    SM.tiles = dev.createBuffer({ label: 'u2fx shadow tiles', size: 112 + 96 * SM_N + 48 * SM_LAMPS, usage: B.STORAGE | B.COPY_DST });
+    SM.depth = dev.createBuffer({ label: 'u2fx shadow depth', size: SM_PX * SM_PX * SM_N * 4, usage: B.STORAGE | B.COPY_DST });
+    SM.tex = dev.createTexture({ label: 'u2fx shadow map', size: [SM_PX * SM_COLS, SM_PX * SM_ROWS], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    SM.view = SM.tex.createView();
+    SM.sets = [0, 1].map((i) => dev.createBuffer({ label: `u2fx shadow settings ${i}`, size: 48, usage: B.UNIFORM | B.COPY_DST }));
+    smPush();
+    SM.readBgl = dev.createBindGroupLayout({ label: 'u2fx shadow read', entries: [{ binding: 0, visibility: F, buffer: ro }, { binding: 1, visibility: F, buffer: ro }, { binding: 2, visibility: F, buffer: { type: 'uniform' } }, { binding: 3, visibility: F, buffer: ro }, { binding: 4, visibility: F, buffer: ro }] });
+    FX.none = dev.createBuffer({ label: 'u2fx no smoke', size: 512, usage: B.STORAGE });
+    smBind();
+    SM.drawBgl = dev.createBindGroupLayout({ label: 'u2fx shadow draw', entries: [{ binding: 0, visibility: V, buffer: ro }] });
+    SM.drawBg = origCreateBindGroup.call(dev, { label: 'u2fx shadow draw', layout: SM.drawBgl, entries: [{ binding: 0, resource: { buffer: SM.tiles } }] });
+    SM.setupBgl = dev.createBindGroupLayout({ label: 'u2fx shadow setup', entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, buffer: { type: 'storage' } }] });
+    origCreateComputePipelineAsync.call(dev, {
+      label: 'u2fx shadow setup',
+      layout: origCreatePipelineLayout.call(dev, { label: 'u2fx shadow setup', bindGroupLayouts: [SM.setupBgl] }),
+      compute: { module: dev.createShaderModule({ label: 'u2fx shadow setup', code: SM_SETUP_WGSL }), entryPoint: 'main' },
+    }).then((p) => { SM.setup = p; }, (e) => smFail(e?.message ?? e));
+    dev.addEventListener?.('uncapturederror', (ev) => {          // whatever a mistake of ours is about, that part stops at once, before the game gives up
+      const msg = String(ev?.error?.message ?? '');
+      if (/u2fx[ _]shadow/.test(msg) && !SM.off) smFail(msg);
+      if (/u2fx smoke/.test(msg) && !FX.off) fxFail(msg);
+      if (/u2fx volume/.test(msg) && !VOL.off) volFail(msg);
+    });
+  }
+  // A copy of one of the game's car pipelines that only draws depth, for all lights at once
+  function smCarPipe(dev, desc, pipe) {
+    if (!smUsed() || SM.pipes.has(pipe)) return;
+    SM.pipes.set(pipe, null);
+    const ds = desc.depthStencil;
+    const bgl0 = SSR.layoutBGLs.get(desc.layout)?.[0];
+    const text = SM.vsCode.get(desc.vertex?.module);
+    if (!ds?.depthWriteEnabled || [...(desc.fragment?.targets ?? [])].every((t) => t?.writeMask === 0)) return;     // see-through parts cast no shadow
+    const code = text && smVertex(text, desc.vertex.entryPoint);
+    SM.log.vertex ??= text ?? null;
+    if (!code || !bgl0 || [...(desc.vertex.buffers ?? [])].length) { SM.log.unusable++; return; }
+    smInit(dev);
+    // Pipelines that differ only in how they colour the car draw the same shadow, so they share one
+    let own = SM.mods.get(desc.vertex.module);
+    if (!own) { own = { mod: dev.createShaderModule({ label: 'u2fx shadow car', code }), made: new Map() }; SM.mods.set(desc.vertex.module, own); }
+    const { mod, made } = own;
+    if (!SM.ids.has(bgl0)) SM.ids.set(bgl0, SM.nextId++);
+    const { topology, stripIndexFormat, frontFace, unclippedDepth } = desc.primitive ?? {};
+    const key = JSON.stringify([SM.ids.get(bgl0), topology, stripIndexFormat, frontFace, unclippedDepth, desc.vertex.entryPoint, desc.vertex.constants]);
+    if (!made.has(key)) made.set(key, origCreateRenderPipelineAsync.call(dev, {
+      label: 'u2fx shadow car',
+      layout: origCreatePipelineLayout.call(dev, { label: 'u2fx shadow car', bindGroupLayouts: [bgl0, SM.drawBgl] }),
+      vertex: { module: mod, entryPoint: 'u2fx_shadow_vs', ...(desc.vertex.constants ? { constants: desc.vertex.constants } : {}) },
+      fragment: { module: mod, entryPoint: 'u2fx_shadow_fs', targets: [] },
+      primitive: { ...(desc.primitive ?? {}), cullMode: 'none' },
+      depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+    }).then((p) => { SM.log.pipelines++; return p; }));
+    made.get(key).then((p) => { SM.pipes.set(pipe, { pipe: p }); }, (e) => { SM.log.unusable++; SM.log.error = String(e?.message ?? e).slice(0, 600); console.error('[u2fx] shadow pipeline failed:', e?.message ?? e); });
+  }
+  // ---- smoke ----------------------------------------------------------------------
+  // The game blends smoke into its picture and only then darkens it with ambient occlusion and shadows, so those show through.
+  // Here the see-through draws of the main view are repeated at half size, keeping only their brightness and how much they
+  // cover, where they float clearly in front of the scene. The final picture then leaves that share alone.
+  const FX = {
+    code: new WeakMap(),        // fragment GPUShaderModule -> its text
+    texOf: new WeakMap(),       // GPUBindGroup -> texture of its first slot
+    groups: new Map(),          // texture -> how its puffs are drawn
+    volNow: false,              // the draw going on is smoke that becomes a volume
+    mods: new WeakMap(),        // fragment GPUShaderModule -> { ours, ms }
+    pipes: new WeakMap(),       // the game's pipeline -> ours, once ready
+    made: new Map(), info: new WeakMap(), queue: [],
+    cur: null, note: null, draws: [], fresh: true, empty: true, on: false, off: false, trust: undefined, ver: -1, w: 0, h: 0,
+    glows: new Map(), seen: null,
+    log: { pipelines: 0, unusable: 0, draws: 0, maps: 0, state: 'waiting for smoke', error: null },
+  };
+  const FX_AT = 256;            // bytes before the picture in the buffer
+  function fxFail(msg) {
+    FX.off = true;
+    FX.log.state = 'off after an error';
+    FX.log.error = String(msg).slice(0, 600);
+    console.error('[u2fx] smoke fix switched off:', msg);
+    try { if (FX.buf) SM.dev.queue.writeBuffer(FX.buf, 0, new Uint32Array(3)); } catch { /* ignore */ }
+  }
+  // shaded = with the cars' shadows
+  const fxLightWgsl = (shaded, skipNeon = 'false') => {
+    const left = (i) => (shaded ? ` * u2fx_left(${i}, p)` : '');
+    return /* wgsl */ `
+// Light that smoke catches at p. Every point is lit by its own place in the world, so it falls off softly
+fn u2fx_fx_light(p: vec3f, a: f32) -> vec3f {
+  let n = bitcast<vec4u>(U2F_V[3]);
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < min(n.y, 24u); i++) {
+    let L = U2F_V[36u + i * 2u];
+    let C = U2F_V[37u + i * 2u];
+    if (C.w >= 3.5 || (C.w < 0.5 && ${skipNeon})) { continue; }
+    var v = p - L.xyz;
+    if (C.w < 0.5) {                                                            // neon: a glowing strip as long and wide as the car, not a point
+      for (var k = 0u; k < min(bitcast<u32>(U2F_V[35].z), 12u); k++) {
+        let car = U2F_V[164u + k * 3u];
+        let f = U2F_V[165u + k * 3u];
+        if (f.w < 0.5 || length(car.xyz - L.xyz) > 2.5) { continue; }
+        let e = p - car.xyz;
+        let fw = f.xyz / max(length(f.xyz), 1e-4);
+        let side = normalize(vec3f(-fw.y, fw.x, 1e-5));
+        let x = dot(e, fw);
+        let y = dot(e, side);
+        v = vec3f(max(abs(x) - f.w * 0.85, 0.0), max(abs(y) - 0.75, 0.0), e.z + 0.3);
+        break;
+      }
+    }
+    let d2 = dot(v, v);
+    let reach = min(L.w, 3.2);
+    sum += max(C.rgb, vec3f(0.0)) * ((1.0 - smoothstep(reach * 0.3, reach, sqrt(d2))) / (1.0 + d2 * 3.0));
+  }
+  var far = vec3f(0.0);
+  for (var i = 0u; i < min(n.w, 16u); i++) {
+    let L = U2F_V[132u + i * 2u];
+    let v = L.xyz - p;
+    let d = length(v);
+    let r = clamp(L.w * 0.72, 10.0, 32.0);
+    far += U2F_V[133u + i * 2u].rgb * ((1.0 - smoothstep(r * 0.35, r, d)) / (1.0 + d * d * 0.015) * smoothstep(0.0, 0.35, v.z / max(d, 0.1)) * 0.25)${left('i')};
+  }
+  for (var i = 0u; i < min(n.z, 8u); i++) {
+    let b = 84u + i * 6u;
+    let q = U2F_V[b] * p.x + U2F_V[b + 1u] * p.y + U2F_V[b + 2u] * p.z + U2F_V[b + 3u];
+    if (q.w <= 0.35 || q.w >= 40.0) { continue; }
+    let ray = normalize(p - U2F_V[b + 5u].xyz);
+    let to_eye = normalize(U2F_V[28].xyz - p);
+    let haze = 0.35 + 0.9 * pow(saturate(dot(ray, to_eye)), 4.0);               // smoke is brightest looking into the light
+    far += U2F_V[b + 4u].rgb * ((1.0 - smoothstep(0.2, 1.0, length(q.xy / q.w))) / (1.0 + q.w * q.w / 60.0) * (1.0 - smoothstep(20.0, 40.0, q.w)) * haze * 0.6)${left('16u + i')};
+  }
+  return min((sum * 0.8 + far * 0.4) * (1.0 - 0.45 * a), vec3f(4.0));           // the thick middle of a puff gets less than its edges
+}
+`;
+  };
+  // Smoke as a volume. The puffs only exist as flat cards on the GPU, so first every card is written down at quarter size:
+  // how much smoke, what colour, how far away and how big (order doesn't matter, it all adds up). Then each pixel walks
+  // through the cloud those add up to, thinned by drifting noise, lit at every step and shaded by the cars.
+  const VOL_TARGETS = [['rgba16float', 'add'], ['rgba16float', 'add']];
+  function volCards(code, entry, ms) {
+    const text = fxShader(code, entry, ms);
+    if (!text || !/\buv0:\s*vec4f/.test(code)) return null;
+    const i = text.indexOf('override U2FX_LIT'), j = text.indexOf('@group(2) @binding(1) var u2fx_fx_z');
+    const k = text.indexOf('  var o: U2fxOut;'), at = text.match(/u2fx_fx_lin\((\w+)\.(\w+)\.z\)/);
+    return (text.slice(0, i) + SIM_HEAD() + '@group(2) @binding(2) var<storage, read> U2F_G: array<vec4f, 64>;\nstruct U2fxOut { @location(0) c: vec4f, @location(1) d: vec4f }\n' + text.slice(j, k)).replace(/ {2}let a = saturate\(c\.a\)[^\n]*\n/, '') + /* wgsl */ `
+  let w = u2fx_fx_lin(${at[1]}.${at[2]}.z);
+  let ndc = ${at[1]}.${at[2]}.xy * 8.0 / vec2f(dim) - 1.0;
+  let p = vec3f((vec2f(ndc.x, -ndc.y) - U2F_V[14].xy) / vec2f(U2F_V[12].x, U2F_V[13].y), 1.0) * w;
+  let uv = ${at[1]}.uv0.xy;
+  let r = clamp(0.5 * length(dpdx(p)) / max(length(dpdx(uv)), 1e-5), 0.15, 2.5);                 // the card runs from 0 to 1, so this is half its size (m)
+  let zs = u2fx_fx_lin(z);
+  var o: U2fxOut;
+  let q = vec3f(dot(U2F_V[8].xyz, p), dot(U2F_V[9].xyz, p), dot(U2F_V[10].xyz, p)) + U2F_V[28].xyz - U2F_G[0].xyz;
+  let e = min(q, BOX - q);
+  let boxed = select(0.0, 1.0 - smoothstep(-0.5, 2.0, -min(e.x, min(e.y, e.z)) + 1.5), U2F_G[0].w > 0.5);      // the simulated air has this one
+  let a = min(saturate(c.a), 0.97) * smoothstep(0.15, 0.9, w) * (1.0 - boxed);
+  if (a < 0.002 || w - r > zs) { return o; }                                                      // nothing here, or all of it behind something
+  let t = -log(1.0 - a);
+  let far = log2(w / clamp(length(U2F_V[31].xyz - U2F_V[28].xyz), 2.0, 60.0));
+  o.c = vec4f(clamp(c.rgb, vec3f(0.0), vec3f(8.0)) * t, t);
+  o.d = vec4f(far * t, far * far * t, r * t, 0.0);
+  return o;
+}
+`;
+  }
+  // The game's puffs vanish quickly and don't move with the air, so near your car they only feed a box of air that we simulate
+  // ourselves: 112 x 112 x 24 cells of 35 cm. Every picture the smoke drifts with the air in its cell, spreads, rises and
+  // slowly fades; cars drag it along. All of it stays on the GPU. Puffs outside the box are drawn as before (volCards).
+  const SIM_X = 112, SIM_Z = 24, SIM_C = 0.35, SIM_PUFFS = 1024;
+  const SIM_HEAD = () => /* wgsl */ `
+const SX = ${SIM_X};
+const SZ = ${SIM_Z};
+const CELL = ${SIM_C};
+const BOX = vec3f(${f(SIM_X * SIM_C)}, ${f(SIM_X * SIM_C)}, ${f(SIM_Z * SIM_C)});
+`;
+  // One tiny patch of a picture per puff: where its middle is, how big it is, and its colour and thickness there
+  function simList(vsText, vsEntry, fsText, fsEntry) {
+    const v = vsText.match(new RegExp(`@vertex\\s+fn\\s+${vsEntry ?? 'vs_main'}\\s*\\(([^{]*?)\\)\\s*->\\s*VOut\\s*\\{`));
+    const m = fsText.match(new RegExp(`@fragment\\s+fn\\s+${fsEntry ?? '\\w+'}\\s*\\(\\s*(\\w+)\\s*:\\s*VOut\\s*,?\\s*\\)\\s*->\\s*@location\\(0\\)\\s*vec4f\\s*\\{`));
+    const args = v && [...v[1].matchAll(/@builtin\((\w+)\)\s*(\w+)\s*:\s*u32/g)];
+    if (!v || !m || !args.length || args.some((a) => a[1] !== 'vertex_index' && a[1] !== 'instance_index')) return null;
+    if (/@group\([23]\)/.test(vsText + fsText) || !/\buv0:\s*vec4f/.test(vsText) || !/\buv0:\s*vec4f/.test(fsText) || !/@builtin\(position\)\s*pos\s*:/.test(vsText)) return null;
+    const call = (x) => args.map((a) => (a[1] === 'vertex_index' ? x : 'u2fx_i')).join(', ');
+    const fields = vsText.match(/struct\s+VOut\s*\{([^}]*)\}/)[1];
+    const locs = [...fields.matchAll(/@location\((\d+)\)/g)].map((x) => +x[1]);
+    const free = Array.from({ length: 16 }, (_, i) => i).filter((i) => !locs.includes(i));
+    const out = (n) => `struct ${n} {${fields.trimEnd().replace(/,?$/, ',')}\n  @location(${free[0]}) @interpolate(flat) u2fx_c: vec4f,\n  @location(${free[1]}) @interpolate(flat) u2fx_uv: vec4f,\n}\n`;
+    const names = [...fields.matchAll(/(\w+)\s*:\s*[\w<>]+/g)].map((x) => x[1]);
+    return {
+      vs: vsText.replace(v[0], () => `fn u2fx_puff_vs(${args.map((a) => `${a[2]}: u32`).join(', ')}) -> VOut {`) + out('U2fxPuffV') + /* wgsl */ `
+@group(2) @binding(0) var<uniform> U2N_V: array<vec4f, 200>;
+@group(2) @binding(1) var<uniform> U2N_D: vec4u;                                // first puff's place in the list, first vertex, vertices per puff
+@vertex fn u2fx_list_vs(@builtin(vertex_index) u2fx_v: u32, @builtin(instance_index) u2fx_i: u32) -> U2fxPuffV {
+  let per = max(U2N_D.z, 1u);
+  let q = (u2fx_v - U2N_D.y) / per;
+  let first = U2N_D.y + q * per;
+  var mid = vec3f(0.0);
+  var lo = vec2f(1e9);
+  var hi = vec2f(-1e9);
+  var at: array<vec3f, 6>;
+  for (var k = 0u; k < per; k++) {
+    let x = u2fx_puff_vs(${call('first + k')});
+    let c = x.pos;
+    let v = vec3f((c.xy - U2N_V[14].xy * c.w) / vec2f(U2N_V[12].x, U2N_V[13].y), c.w);
+    at[k] = v;
+    mid += v / f32(per);
+    lo = min(lo, x.uv0.xy);
+    hi = max(hi, x.uv0.xy);
+  }
+  var r = 0.0;
+  for (var k = 0u; k < per; k++) { r = max(r, length(at[k] - mid)); }
+  let me = u2fx_puff_vs(${call('u2fx_v')});
+  var o: U2fxPuffV;
+${names.map((n) => `  o.${n} = me.${n};`).join('\n')}
+  let corner = (me.uv0.xy - lo) / max(hi - lo, vec2f(1e-5));
+  o.pos = vec4f((f32(U2N_D.x + q) + corner.x) / ${f(SIM_PUFFS / 2)} - 1.0, corner.y * 2.0 - 1.0, 0.5, 1.0);
+  o.u2fx_c = vec4f(dot(U2N_V[8].xyz, mid), dot(U2N_V[9].xyz, mid), dot(U2N_V[10].xyz, mid), r * 0.7071);
+  o.u2fx_uv = vec4f(lo, hi);
+  return o;
+}
+`,
+      fs: fsText.replace(m[0], () => `fn u2fx_puff_fs(${m[1]}: VOut) -> vec4f {`) + out('U2fxPuffF') + /* wgsl */ `
+struct U2fxPuffO { @location(0) c: vec4f, @location(1) d: vec4f }
+@fragment fn u2fx_list_fs(i: U2fxPuffF) -> U2fxPuffO {
+  var v: VOut;
+${names.map((n) => `  v.${n} = i.${n};`).join('\n')}
+  var sum = vec4f(0.0);
+  for (var k = 0; k < 5; k++) {                                                 // the picture on the card, in the middle and around it
+    let e = select(vec2f(f32(k % 2) * 0.4 + 0.3, f32(k / 2) * 0.4 + 0.3), vec2f(0.5), k == 4);
+    v.uv0 = vec4f(mix(i.u2fx_uv.xy, i.u2fx_uv.zw, e), v.uv0.zw);
+    let c = u2fx_puff_fs(v);
+    let a = min(saturate(c.a), 0.97) * select(1.0, 2.0, k == 4);
+    sum += vec4f(clamp(c.rgb, vec3f(0.0), vec3f(8.0)) * a, a);
+  }
+  var o: U2fxPuffO;
+  o.c = i.u2fx_c;
+  o.d = vec4f(sum.rgb / max(sum.a, 1e-4), sum.a / 5.0);
+  return o;
+}
+`,
+    };
+  }
+  // The neon sheets of all cars, seen from above: which colour of light comes up from the road where
+  function simNeon(vsText, vsEntry) {
+    const v = vsText.match(new RegExp(`@vertex\\s+fn\\s+${vsEntry ?? 'vs_main'}\\s*\\(([^{]*?)\\)\\s*->\\s*VOut\\s*\\{`));
+    const args = v && [...v[1].matchAll(/@builtin\((\w+)\)\s*(\w+)\s*:\s*u32/g)];
+    if (!v || !args.length || /@group\([23]\)/.test(vsText) || !/@builtin\(position\)\s*pos\s*:/.test(vsText)) return null;
+    return vsText.replace(v[0], () => `fn u2fx_neon_inner(${args.map((a) => `${a[2]}: u32`).join(', ')}) -> VOut {`) + SIM_HEAD() + /* wgsl */ `
+@group(2) @binding(0) var<uniform> U2N_V: array<vec4f, 200>;
+@group(2) @binding(1) var<storage, read> U2N_S: array<vec4f, 64>;
+@vertex fn u2fx_neon_vs(${v[1]}) -> VOut {
+  var o = u2fx_neon_inner(${args.map((a) => a[2]).join(', ')});
+  let c = o.pos;
+  let v = vec3f((c.xy - U2N_V[14].xy * c.w) / vec2f(U2N_V[12].x, U2N_V[13].y), c.w);
+  let p = vec3f(dot(U2N_V[8].xyz, v), dot(U2N_V[9].xyz, v), dot(U2N_V[10].xyz, v)) + (U2N_V[28].xyz - U2N_S[0].xyz);
+  o.pos = vec4f(p.x / BOX.x * 2.0 - 1.0, 1.0 - p.y / BOX.y * 2.0, 0.5, 1.0);
+  return o;
+}
+`;
+  }
+  // State: 0 corner of the box (world), 1 = set up   1 how many cells it moved, time step   2 colour of the smoke
+  // 3 road plane: up, height = dot(up, p) + w   4.. 13 cars x 2: position + known, velocity
+  // 30 how wet, spray left (s), smoke left (s), 1 = worked on the last picture   31 colour of the spray
+  const SIM_SETS = /* wgsl */ `
+@group(0) @binding(0) var<uniform> U2F_V: array<vec4f, 200>;
+@group(0) @binding(1) var<uniform> P: array<vec4f, 4>;                          // puffs, fade (s), spread, rise   push, thickness, light, time   restart, neon sheets, spray, work for the picture (x + y * 4096)   how long spray hangs (s)
+@group(0) @binding(2) var<storage, read_write> G: array<vec4f, 64>;
+@group(0) @binding(3) var<storage, read_write> A: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read_write> O: array<atomic<u32>>;           // 8 x 8 x 8 blocks of cells with smoke in them
+@group(0) @binding(5) var<storage, read> R: array<vec4f, 12325>;
+@group(0) @binding(6) var<storage, read> U2S: U2fxTiles;
+@group(0) @binding(7) var<storage, read> U2D: array<f32>;
+@group(0) @binding(8) var L0: texture_2d<f32>;
+@group(0) @binding(9) var L1: texture_2d<f32>;
+@group(0) @binding(10) var Old: texture_3d<f32>;                                // velocity (m/s), smoke per metre
+@group(0) @binding(11) var smp: sampler;
+@group(0) @binding(12) var New: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(13) var Lit: texture_storage_3d<rgba16float, write>;         // light, how open it is upwards
+@group(0) @binding(14) var Neon: texture_2d<f32>;
+@group(0) @binding(15) var MistOld: texture_3d<f32>;                            // spray per metre, in the same air
+@group(0) @binding(16) var MistNew: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(17) var<storage, read_write> Jobs: array<u32, 8>;            // work for the air (3), for the picture (3), 1 = there is something to see
+`;
+  const SHADOW_LOOKUP = () => /* wgsl */ `
+// Which shadow picture belongs to each light: 0-15 lamps, 16-23 headlights
+var<private> MAP: array<i32, 24>;
+fn find_maps() {
+  let nt = select(0u, min(u32(U2S.h.y), ${SM_N}u), U2S.h.x >= 0.0 && (U2F_V[6].x - U2S.h.x + 65536.0) % 65536.0 < 6.0);
+  for (var i = 0u; i < 24u; i++) {
+    MAP[i] = -1;
+    let to = select(U2F_V[132u + (i & 15u) * 2u].xyz, U2F_V[84u + (i & 7u) * 6u + 5u].xyz, i >= 16u);
+    for (var k = 0u; k < nt; k++) {
+      let e = U2S.t[k].o.xyz + vec3f(U2S.v0.w, U2S.v1.w, U2S.v2.w) - to;
+      if (dot(e, e) < 0.25 && U2S.t[k].m.x > 0.0) { MAP[i] = i32(k); break; }
+    }
+  }
+}
+fn u2fx_left(i: u32, p: vec3f) -> f32 {
+  if (MAP[i] < 0) { return 1.0; }
+  let k = u32(MAP[i]);
+  let T = U2S.t[k];
+  let q = p - vec3f(U2S.v0.w, U2S.v1.w, U2S.v2.w) - T.o.xyz;
+  let z = dot(q, T.f.xyz);
+  if (z <= T.u.w + 0.05) { return 1.0; }
+  let ndc = vec2f(dot(q, T.r.xyz), dot(q, T.u.xyz)) * T.r.w / z;
+  if (any(abs(ndc) > vec2f(0.99))) { return 1.0; }
+  let at = vec2u(vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * ${f(SM_PX)});
+  let zr = z - 0.05;
+  let d = min(T.f.w / (T.f.w - T.u.w) * (1.0 - T.u.w / zr), 1.0);
+  let lit = U2D[((k / ${SM_COLS}u) * ${SM_PX}u + at.y) * ${SM_COLS * SM_PX}u + (k % ${SM_COLS}u) * ${SM_PX}u + at.x] >= d;
+  return select(1.0 - T.m.x, 1.0, lit);
+}
+`;
+  const simWgsl = () => SM_STRUCTS + SIM_HEAD() + SIM_SETS + SHADOW_LOOKUP() + fxLightWgsl(true, 'P[2].y > 0.5') + /* wgsl */ `
+const SIZE = vec3i(SX, SX, SZ);
+const SXU = u32(SX);
+const SZU = u32(SZ);
+fn cell_at(c: vec3i) -> u32 { return u32((c.z * SX + c.y) * SX + c.x); }
+fn block_at(c: vec3i) -> u32 { return u32((c.z / 8) * (SX / 8) * (SX / 8) + (c.y / 8) * (SX / 8) + c.x / 8); }
+@compute @workgroup_size(1) fn begin() {
+  let dt = clamp(U2F_V[7].z, 0.002, 0.05);
+  let own = U2F_V[31];
+  let mid = select(U2F_V[28].xyz, own.xyz, own.w > 0.0);
+  let corner = floor(mid / CELL) - vec3f(${f(SIM_X / 2)}, ${f(SIM_X / 2)}, 6.0);
+  let moved = corner - round(G[0].xyz / CELL);
+  let restart = G[0].w < 0.5 || P[2].x > 0.5 || any(abs(moved) > vec3f(60.0));
+  let idle = restart || G[30].w < 0.5;                                           // the air was left alone, so what's in it is old
+  G[0] = vec4f(corner * CELL, 1.0);
+  G[1] = vec4f(select(moved, vec3f(9999.0), idle), dt);
+  // Each car's velocity, from where it was a picture ago
+  var was: array<vec4f, 13>;
+  var vel: array<vec4f, 13>;
+  for (var i = 0u; i < 13u; i++) { was[i] = G[4u + i * 2u]; vel[i] = G[5u + i * 2u]; }
+  let n = min(bitcast<u32>(U2F_V[35].z), 12u);
+  var quick = 0.0;
+  for (var i = 0u; i < 13u; i++) {
+    var now = vec4f(0.0);
+    if (i < n && U2F_V[165u + i * 3u].w >= 0.5) { now = vec4f(U2F_V[164u + i * 3u].xyz, 1.0); }
+    if (i == 12u && own.w > 0.0) { now = vec4f(own.xyz, 1.0); }
+    var v = vec3f(0.0);
+    if (now.w > 0.5 && !restart) {
+      var best = 3.0;
+      for (var k = 0u; k < 13u; k++) {
+        if (was[k].w < 0.5) { continue; }
+        let d = length(was[k].xyz + vel[k].xyz * dt - now.xyz);
+        if (d < best) { best = d; v = mix(vel[k].xyz, (now.xyz - was[k].xyz) / dt, 1.0 - exp(-dt / 0.12)); }
+      }
+      v *= min(1.0, 90.0 / max(length(v), 1e-3));
+    }
+    if (now.w > 0.5) { quick = max(quick, length(v)); }
+    G[4u + i * 2u] = now;
+    G[5u + i * 2u] = vec4f(v, 0.0);
+  }
+  var sum = vec4f(0.0);
+  for (var i = 0; i < min(i32(P[0].x), ${SIM_PUFFS}); i++) { let c = textureLoad(L1, vec2i(i, 0), 0); sum += vec4f(c.rgb * c.a, c.a); }
+  if (sum.a > 0.01) { G[2] = vec4f(mix(G[2].rgb, mix(vec3f(dot(sum.rgb / sum.a, vec3f(0.299, 0.587, 0.114))), sum.rgb / sum.a, 0.15), select(1.0 - exp(-dt / 0.3), 1.0, G[2].w < 0.5)), 1.0); }
+  let up = R[12324];
+  let known = up.w > 0.0 && up.z > 0.5;
+  G[3] = select(vec4f(0.0, 0.0, 1.0, 0.45 - mid.z), vec4f(up.xyz, up.w - dot(up.xyz, R[12323].xyz)), known && own.w > 0.0);
+  // A wet road under open sky, not snow: fast cars throw up spray, about as bright as the road around you is lit
+  let flags = bitcast<u32>(U2F_V[3].x);
+  let sky = U2F_V[4];
+  let wet = select(0.0, smoothstep(0.08, 0.6, sky.x) * (1.0 - smoothstep(0.04, 0.92, sky.z)), (flags & 512u) != 0u && (flags & 4096u) == 0u) * P[2].z;
+  let was_on = select(G[30], vec4f(0.0), restart);
+  let spray = select(max(was_on.y - dt, 0.0), max(4.0, P[3].x * 5.0), wet > 0.01 && quick > 4.0);
+  let smoke = select(max(was_on.z - dt, 0.0), P[0].y * 6.0 + 0.5, P[0].x > 0.0);
+  let on = spray > 0.0 || smoke > 0.0;
+  G[30] = vec4f(wet, spray, smoke, select(0.0, 1.0, on));
+  let road = select(0.22, R[12321].x, R[12321].w > 0.5);
+  let tone = mix(clamp(road * 1.25, 0.07, 0.5), clamp(road * 1.25, 0.25, 0.8), saturate(sky.w));
+  let old = select(G[31].rgb, vec3f(tone), was_on.w < 0.5);
+  G[31] = vec4f(mix(old, vec3f(0.97, 0.99, 1.02) * tone, 1.0 - exp(-dt / 0.4)), 1.0);
+  let xy = u32(P[2].w + 0.5);
+  Jobs[0] = select(0u, SXU / 8u, on); Jobs[1] = Jobs[0]; Jobs[2] = select(0u, SZU / 4u, on);
+  Jobs[3] = select(0u, xy & 4095u, on); Jobs[4] = select(0u, xy >> 12u, on); Jobs[5] = select(0u, 1u, on);
+  Jobs[6] = select(0u, 1u, on);
+}
+// Every puff of the game's is written into the cells it covers
+@compute @workgroup_size(16) fn splat(@builtin(global_invocation_id) id: vec3u) {
+  if (f32(id.x) >= P[0].x) { return; }
+  let c = textureLoad(L0, vec2i(i32(id.x), 0), 0);
+  let a = textureLoad(L1, vec2i(i32(id.x), 0), 0).a;
+  if (!(a > 0.002) || !(c.w > 0.02)) { return; }
+  let r = clamp(c.w, 0.3, 2.4);
+  let q = (c.xyz + (U2F_V[28].xyz - G[0].xyz)) / CELL;
+  let rc = r * 1.2 / CELL;
+  if (any(q < vec3f(-rc)) || any(q > vec3f(SIZE) + rc)) { return; }
+  let dens = -log(1.0 - min(a, 0.95)) / (r * 1.2);
+  let lo = max(vec3i(floor(q - rc)), vec3i(0));
+  let hi = min(vec3i(ceil(q + rc)), SIZE - 1);
+  for (var z = lo.z; z <= hi.z; z++) { for (var y = lo.y; y <= hi.y; y++) { for (var x = lo.x; x <= hi.x; x++) {
+    let e = (vec3f(vec3i(x, y, z)) + 0.5 - q) * CELL / r;
+    let g = dens * exp(-2.2 * dot(e, e));
+    if (g > 0.0005) { atomicAdd(&A[cell_at(vec3i(x, y, z))], u32(g * 4096.0)); }
+  } } }
+}
+fn air(q: vec3f) -> vec4f {                                                      // q in cells of the last picture's box; nothing comes in from outside
+  let u = q / vec3f(SIZE);
+  if (any(u < vec3f(0.0)) || any(u > vec3f(1.0))) { return vec4f(0.0); }
+  return textureSampleLevel(Old, smp, u, 0.0);
+}
+fn mist(q: vec3f) -> f32 {
+  let u = q / vec3f(SIZE);
+  if (any(u < vec3f(0.0)) || any(u > vec3f(1.0))) { return 0.0; }
+  return textureSampleLevel(MistOld, smp, u, 0.0).x;
+}
+@compute @workgroup_size(8, 8, 4) fn step_air(@builtin(global_invocation_id) id: vec3u) {
+  let c = vec3i(id);
+  if (any(c >= SIZE)) { return; }
+  let dt = G[1].w;
+  let at = vec3f(c) + 0.5 + G[1].xyz;                                           // the same place in last picture's box
+  let p = (vec3f(c) + 0.5) * CELL + G[0].xyz;
+  var fed = f32(atomicLoad(&A[cell_at(c)])) / 4096.0;
+  let here = air(at);
+  let from_q = at - here.xyz * (dt / CELL);
+  var s = air(from_q);
+  // Neighbours: smoke evens out and is pushed from thick to thin
+  let xp = air(from_q + vec3f(1.0, 0.0, 0.0)); let xm = air(from_q - vec3f(1.0, 0.0, 0.0));
+  let yp = air(from_q + vec3f(0.0, 1.0, 0.0)); let ym = air(from_q - vec3f(0.0, 1.0, 0.0));
+  let zp = air(from_q + vec3f(0.0, 0.0, 1.0)); let zm = air(from_q - vec3f(0.0, 0.0, 1.0));
+  let around = (xp + xm + yp + ym + zp + zm) / 6.0;
+  let spread = P[0].z;
+  let raining = G[30].y > 0.0;
+  var m = 0.0;
+  if (raining) {
+    let i = vec3f(1.0, 0.0, 0.0);
+    m = mix(mist(from_q), (mist(from_q + i) + mist(from_q - i) + mist(from_q + i.yxy) + mist(from_q - i.yxy) + mist(from_q + i.yyx) + mist(from_q - i.yyx)) / 6.0, 1.0 - exp(-dt * 2.0));
+    let hang = max(P[3].x, 0.05);
+    m = m * exp(-dt / hang) / (1.0 + m * 8.0 * dt / hang);                               // heavy drops fall out at once, the fine mist hangs a little
+  }
+  var thrown = 0.0;
+  s = mix(s, around, 1.0 - exp(-dt * vec4f(vec3f(1.5), 1.6 * spread)));
+  var v = s.xyz;
+  let slope = vec3f(xp.w - xm.w, yp.w - ym.w, (zp.w - zm.w) * 0.6);
+  v -= slope * (min(1.0, 1.0 / (0.15 + s.w)) * 3.2 * spread * dt);
+  let thick = saturate(s.w * 6.0);
+  v.z += 1.1 * P[0].w * thick * dt;                                              // warm smoke rises
+  let t = P[1].w;                                                               // slow swirls
+  v += vec3f(sin(p.y * 1.7 + t * 0.9) + cos(p.z * 2.3 - t), sin(p.z * 1.9 + t * 0.7) + cos(p.x * 1.6 + t * 1.1), 0.5 * (sin(p.x * 2.1 - t * 0.8) + cos(p.y * 1.8 + t))) * (1.8 * max(thick, saturate(m * 4.0)) * dt);
+  v *= exp(-dt * 0.9);                                                          // the air comes to rest again
+  // Cars drag the air around and behind them along
+  var gust = vec3f(0.0);
+  var pull = 0.0;
+  var close = 900.0;                                                            // how fast the nearest car is, within 30 m
+  var rush = 0.0;
+  for (var i = 0u; i < 13u; i++) {
+    let car = G[4u + i * 2u];
+    let cv = G[5u + i * 2u].xyz;
+    let speed = length(cv);
+    if (car.w < 0.5) { continue; }
+    let d = p - car.xyz;
+    if (dot(d, d) < close) { close = dot(d, d); rush = speed; }
+    if (speed < 0.7) { continue; }
+    if (dot(d, d) > 64.0) { continue; }
+    let f = cv / speed;
+    let x = dot(d, f);
+    let e = vec3f(length(d - f * x - vec3f(0.0, 0.0, 0.2)) / 1.4, max(x - 1.2, 0.0) / 1.0, max(-x - 2.0, 0.0) / 2.5);
+    let w = exp(-dot(e, e) * 1.5);
+    if (w > pull) { pull = w; gust = cv; }
+    if (G[30].x <= 0.0 || speed < 4.0) { continue; }
+    // Spray: thrown back by the wheels, most by the rear ones, plus a thin veil around the car
+    let ahead = select(U2F_V[165u + i * 3u].xyz, U2F_V[32].xyz, i == 12u);
+    let side = vec3f(-ahead.y, ahead.x, 0.0);
+    let fast = saturate((speed - 4.0) / 40.0);
+    let force = G[30].x * fast * (0.6 + 0.4 * fast);
+    let low = d + vec3f(0.0, 0.0, 0.42);                                         // from the road below the middle of the car
+    let l = vec3f(dot(low, ahead), dot(low, side), low.z);
+    let long = 0.9 + 1.4 * fast + min(speed * dt, 3.0);
+    for (var k = 0u; k < 4u; k++) {
+      let rear = k < 2u;
+      let e0 = low - ahead * select(1.3, -1.5, rear) - side * select(-0.78, 0.78, (k & 1u) == 0u) - vec3f(0.0, 0.0, 0.22);
+      let back = clamp(-dot(e0, f), 0.0, long);
+      let e = e0 + f * back;
+      let r = 0.3 + 0.2 * back / long + 0.1 * back * fast;
+      let up = e.z - 0.12 * back;
+      let g = exp(-(dot(e.xy, e.xy) + up * up * 1.4) / (r * r));
+      thrown = max(thrown, g * force * select(0.9, 2.8, rear) * (1.0 - 0.45 * back / long));
+    }
+    let veil = vec3f(max(abs(l.x) - 2.0, 0.0) / 0.9, max(abs(l.y) - 0.75, 0.0) / 0.55, max(l.z - 0.2, 0.0) / 0.7);
+    thrown = max(thrown, 0.4 * force * exp(-dot(veil, veil)));
+  }
+  v = mix(v, gust * (0.45 * P[1].x), pull * (1.0 - exp(-dt * 5.0)) * step(0.001, P[1].x));
+  // The game's own puffs behind a car that's driving, not spinning its wheels, on a wet road are water: they become spray
+  let water = fed * smoothstep(5.0, 11.0, rush) * saturate(G[30].x * 4.0);
+  fed -= water;
+  // New smoke moves with the car that made it, a little slower, and wells up
+  if (fed > 0.003) { v = mix(v, gust * (0.3 * P[1].x * min(pull * 2.0, 1.0)) + vec3f(0.0, 0.0, 0.5 * P[0].w), (1.0 - exp(-dt * 4.0)) * fed / (fed + s.w)); }
+  var w = s.w * exp(-dt / max(P[0].y, 0.05));
+  w = max(w, 0.0) - 0.0006 * dt;
+  w = max(w, fed);
+  if (raining) {
+    let gusty = 0.72 + 0.28 * sin(p.x * 3.1 + t * 23.0) * sin(p.y * 2.7 - t * 19.0);      // never quite even
+    thrown *= gusty;
+    if (thrown > 0.01) { v = mix(v, gust * 0.35 + vec3f(0.0, 0.0, 0.8), (1.0 - exp(-dt * 6.0)) * thrown / (thrown + s.w + 0.1)); }
+    m = max(m, max(thrown, min(water * 3.0, 3.0) * min(G[30].x, 1.0)));
+  }
+  let h = dot(G[3].xyz, p) + G[3].w;
+  if (h < 0.35) { v.z = max(v.z, 0.0); }                                         // the road stops it
+  let edge = min(min(f32(min(c.x, SX - 1 - c.x)), f32(min(c.y, SX - 1 - c.y))), f32(SZ - 1 - c.z) + 1.0) / 8.0;
+  w *= mix(exp(-dt * 6.0), 1.0, saturate(edge));                                  // thins out at the edge of the box
+  m *= mix(exp(-dt * 6.0), 1.0, saturate(edge));
+  if (w < 0.0008) { w = 0.0; }
+  if (m < 0.003) { m = 0.0; }
+  v *= min(1.0, 40.0 / max(length(v), 1e-3));
+  if (w > 0.004 || m > 0.006) { atomicStore(&O[block_at(c)], 1u); }
+  textureStore(MistNew, c, vec4f(min(m, 20.0), 0.0, 0.0, 0.0));
+  textureStore(New, c, vec4f(v, min(w, 20.0)));
+}
+// Light in every cell with smoke. Here 'Old' is the air just worked out
+@compute @workgroup_size(8, 8, 4) fn light(@builtin(global_invocation_id) id: vec3u) {
+  let c = vec3i(id);
+  if (any(c >= SIZE)) { return; }
+  let s = textureLoad(Old, c, 0);
+  let near = max(max(textureLoad(Old, min(c + vec3i(1, 0, 0), SIZE - 1), 0).w, textureLoad(Old, max(c - vec3i(1, 0, 0), vec3i(0)), 0).w), max(max(textureLoad(Old, min(c + vec3i(0, 1, 0), SIZE - 1), 0).w, textureLoad(Old, max(c - vec3i(0, 1, 0), vec3i(0)), 0).w), max(textureLoad(Old, min(c + vec3i(0, 0, 1), SIZE - 1), 0).w, textureLoad(Old, max(c - vec3i(0, 0, 1), vec3i(0)), 0).w)));
+  let damp = G[30].y > 0.0 && textureLoad(MistOld, c, 0).x > 0.002;
+  if (max(s.w, near) < 0.002 && !damp) { textureStore(Lit, c, vec4f(0.0, 0.0, 0.0, 1.0)); return; }
+  var over = 0.0;                                                               // smoke between here and the sky
+  for (var k = 1; k <= 5; k++) { over += air(vec3f(c) + 0.5 + vec3f(0.0, 0.0, f32(k * (k + 1)) * 0.5)).w * f32(k); }
+  let open = exp(-0.5 * over * CELL * P[1].y);
+  var l = vec3f(0.0);
+  if ((bitcast<u32>(U2F_V[3].x) & 512u) != 0u && U2F_V[4].w < 0.5 && P[1].z > 0.0) {      // out in the world, at night
+    find_maps();
+    let p = (vec3f(c) + 0.5) * CELL + G[0].xyz;
+    let h = max(dot(G[3].xyz, p) + G[3].w, 0.05);
+    let low = exp(-h / 0.9);
+    var glow = vec3f(0.0);
+    if (low > 0.02) {
+      let u = (vec2f(c.xy) + 0.5 + select(G[1].xy, vec2f(0.0), G[1].x > 9000.0)) / f32(SX);        // the map was made just before the box moved on
+      for (var k = 0; k < 16; k++) {
+        let a = f32(k) * 2.3999632;
+        let r = sqrt((f32(k) + 0.5) / 16.0) * (0.5 + 1.1 * h);
+        glow += textureSampleLevel(Neon, smp, (u + vec2f(cos(a), sin(a)) * (r / BOX.x)) * vec2f(1.0, 1.0), 0.0).rgb;
+      }
+      glow *= low * 3.0 / 16.0;
+    }
+    l = (u2fx_fx_light(p, 0.6 * (1.0 - open)) + glow) * P[1].z;
+    l *= select(vec3f(0.85), mix(vec3f(0.8), min(G[2].rgb * 2.0, vec3f(1.0)), 0.5), G[2].w > 0.5);
+  }
+  textureStore(Lit, c, vec4f(min(l, vec3f(8.0)), open));
+}
+`;
+  const volMarch = (ms) => /* wgsl */ `
+@group(0) @binding(0) var<uniform> U2F_V: array<vec4f, 200>;
+@group(0) @binding(1) var zTex: texture_depth_${ms ? 'multisampled_' : ''}2d;
+@group(0) @binding(2) var cTex: texture_2d<f32>;
+@group(0) @binding(3) var dTex: texture_2d<f32>;
+@group(0) @binding(4) var Air: texture_3d<f32>;
+@group(0) @binding(5) var<uniform> Q: array<vec4f, 3>;                          // width, height, thickness, wisps   time, light, 1 = there is simulated air, 1 = puffs outside it   how much light smoke throws back (gray), how white thick spray is
+@group(0) @binding(6) var<storage, read> U2S: U2fxTiles;
+@group(0) @binding(7) var<storage, read> U2D: array<f32>;
+@group(0) @binding(8) var<storage, read_write> OUT: array<u32>;
+@group(0) @binding(9) var<storage, read> G: array<vec4f, 64>;
+@group(0) @binding(10) var<storage, read> O: array<u32>;
+@group(0) @binding(11) var Lit: texture_3d<f32>;
+@group(0) @binding(12) var smp: sampler;
+@group(0) @binding(13) var Mist: texture_3d<f32>;
+${SIM_HEAD()}${SM_STRUCTS}
+fn lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(abs(c.z / select(c.w, 1e-5, abs(c.w) < 1e-5)), 0.02, 2000.0); }
+fn hash(p: vec3i) -> f32 {
+  var h = bitcast<u32>(p.x) * 374761393u + bitcast<u32>(p.y) * 668265263u + bitcast<u32>(p.z) * 2147483647u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return f32((h ^ (h >> 16u)) & 65535u) / 65535.0;
+}
+fn noise(p: vec3f) -> f32 {
+  let i = vec3i(floor(p));
+  let q = fract(p);
+  let u = q * q * (3.0 - 2.0 * q);
+  let o = vec2i(0, 1);
+  return mix(mix(mix(hash(i), hash(i + o.yxx), u.x), mix(hash(i + o.xyx), hash(i + o.yyx), u.x), u.y),
+    mix(mix(hash(i + o.xxy), hash(i + o.yxy), u.x), mix(hash(i + o.xyy), hash(i + o.yyy), u.x), u.y), u.z);
+}
+${SHADOW_LOOKUP()}${fxLightWgsl(true)}
+fn amount(ndc: vec2f) -> f32 {
+  let d = vec2i(Q[0].xy);
+  return textureLoad(cTex, clamp(vec2i(vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * Q[0].xy), vec2i(0), d - 1), 0).a * Q[0].z;
+}
+fn to_ndc(v: vec3f) -> vec2f { return (v.xy * vec2f(U2F_V[12].x, U2F_V[13].y) + U2F_V[14].xy * v.z) / max(v.z, 0.05); }
+// The simulated air: walk along the line of sight, skipping blocks of cells without smoke
+fn wisps(p: vec3f, s: vec4f, z: f32, all: f32, wet: f32) -> f32 {                                     // thin smoke is ragged, thick smoke full
+  let rag = mix(Q[0].w, max(Q[0].w, 0.4), wet);                                    // spray is always a bit streaky
+  if (rag <= 0.0) { return 1.0; }
+  var n = 0.0;
+  for (var k = 0; k < 2; k++) {                                                  // the pattern drifts with the air, in two alternating turns so it never stretches
+    let t = fract(Q[1].x / 1.8 + f32(k) * 0.5);
+    let q = (p - s.xyz * ((t - 0.5) * 1.8)) * 1.9 + f32(k) * 17.3;
+    let a = noise(q);
+    n += (1.0 - abs(2.0 * t - 1.0)) * (a * 0.6 + noise(q * 2.9 + a * 1.5) * 0.4);
+  }
+  let much = rag * (1.0 + 2.5 * exp(-4.0 * all)) * (1.0 - smoothstep(15.0, 45.0, z));
+  return mix(1.0, 2.0 * smoothstep(0.3, 0.7, n), min(much, 1.0));
+}
+// Thin spray is a darker gray than the thick white plume right behind the wheels
+fn spray_colour(m: f32) -> vec3f {
+  let k = smoothstep(0.08, 1.1, m);
+  return min(G[31].rgb * mix(0.75, 0.8 + 2.2 * Q[2].y, k), vec3f(1.2));
+}
+fn walk(cam: vec3f, ray: vec3f, zs: f32, jitter: f32, base: vec3f) -> vec4f {
+  let o = cam - G[0].xyz;
+  let inv = 1.0 / select(ray, vec3f(1e-5), abs(ray) < vec3f(1e-5));
+  let ta = -o * inv;
+  let tb = (BOX - o) * inv;
+  let near = min(ta, tb);
+  let far = max(ta, tb);
+  var z = max(max(near.x, max(near.y, near.z)), 0.12);
+  let end = min(min(far.x, min(far.y, far.z)), zs);
+  let len = length(ray);
+  let raining = G[30].y > 0.0;
+  var T = 1.0;
+  var sum = vec3f(0.0);
+  var h = clamp(z * 0.03, 0.16, 0.6);
+  z += h * jitter;
+  for (var i = 0; i < 90; i++) {
+    if (z >= end || T < 0.015) { break; }
+    let q = (o + ray * z) / CELL;
+    let b = vec3i(clamp(q, vec3f(0.0), vec3f(f32(SX) - 1.0, f32(SX) - 1.0, f32(SZ) - 1.0))) / 8;
+    if (O[u32((b.z * (SX / 8) + b.y) * (SX / 8) + b.x)] == 0u) {
+      let e = (vec3f(b) * 8.0 + select(vec3f(0.0), vec3f(8.0), inv > vec3f(0.0))) * CELL;
+      let out = (e - o) * inv;
+      z = max(min(out.x, min(out.y, out.z)), z) + 0.02 + 0.1 * h * jitter;
+      continue;
+    }
+    h = clamp(z * 0.03, 0.16, 0.6);
+    let u = q / vec3f(vec3i(SX, SX, SZ));
+    let s = textureSampleLevel(Air, smp, u, 0.0);
+    var m = 0.0;
+    if (raining) { m = textureSampleLevel(Mist, smp, u, 0.0).x; }
+    if (max(s.w, m) > 0.003) {
+      let all = s.w * Q[0].z + m;
+      let wet = m / max(all, 1e-4);
+      let k = all * wisps(o + ray * z + G[0].xyz, s, z, all, wet) * h * len * saturate((zs - z) / h + 0.3) * smoothstep(0.2, 1.4, z);
+      let a = 1.0 - exp(-k);
+      let l = textureSampleLevel(Lit, smp, u, 0.0);
+      let c = mix(base * Q[2].x, spray_colour(m), wet) * mix(0.62, 1.15, l.a) + l.rgb * mix(Q[2].x, 1.0, wet);
+      sum += c * (a * T);
+      T *= 1.0 - a;
+    }
+    z += h;
+  }
+  return vec4f(sum, 1.0 - T);
+}
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec2u(Q[0].xy);
+  if (any(id.xy >= size)) { return; }
+  let at = ${VOL_AT}u + (id.y * size.x + id.x) * 3u;
+  let px = vec2i(id.xy);
+  let dim = vec2i(textureDimensions(zTex));
+  let zs = lin(textureLoad(zTex, clamp(vec2i((vec2f(px) + 0.5) * vec2f(dim) / vec2f(size)), vec2i(0), dim - 1), 0));
+  OUT[at + 2u] = bitcast<u32>(zs);
+  let ndc = vec2f((f32(px.x) + 0.5) / Q[0].x * 2.0 - 1.0, 1.0 - (f32(px.y) + 0.5) / Q[0].y * 2.0);
+  let v = vec3f((ndc - U2F_V[14].xy) / vec2f(U2F_V[12].x, U2F_V[13].y), 1.0);       // this pixel's line of sight, 1 m deep
+  let ray = vec3f(dot(U2F_V[8].xyz, v), dot(U2F_V[9].xyz, v), dot(U2F_V[10].xyz, v));
+  let cam = U2F_V[28].xyz;
+  let jitter = fract(52.9829189 * fract(dot(vec2f(px), vec2f(0.06711056, 0.00583715))));
+  var got = vec4f(0.0);
+  if (Q[1].z > 0.5) { got = walk(cam, ray, zs, jitter, G[2].rgb); }
+  let C = textureLoad(cTex, px, 0);
+  let tau = C.a * Q[0].z * Q[1].w;
+  if (tau < 0.003 || got.a > 0.98) { OUT[at] = pack2x16float(got.rg); OUT[at + 1u] = pack2x16float(got.ba); return; }
+  let D = textureLoad(dTex, px, 0);
+  var base = mix(vec3f(dot(C.rgb / C.a, vec3f(0.299, 0.587, 0.114))), C.rgb / C.a, 0.15);     // only a hint of the colour the game gave it
+  if (G[30].x > 0.0) { base = mix(base, spray_colour(0.5) / max(Q[2].x, 0.1), saturate(G[30].x)); }      // cars farther away throw up spray too
+  let mid = clamp(length(U2F_V[31].xyz - cam), 2.0, 60.0) * exp2(D.x / C.a);
+  let wide = clamp(0.75 * D.z / C.a + 0.8 * mid * sqrt(max(D.y / C.a - D.x * D.x / (C.a * C.a), 0.0)), 0.12, 8.0);     // half the depth of the cloud here
+  let z0 = max(mid - wide * 1.7, 0.15);
+  let z1 = max(mid + wide * 1.7, z0 + 0.1);
+  let night = (bitcast<u32>(U2F_V[3].x) & 512u) != 0u && U2F_V[4].w < 0.5 && Q[1].y > 0.0;
+  find_maps();
+  // Light from above has to get through the smoke that's on top: compare with how much there is a little higher up
+  let vup = vec3f(U2F_V[10].x, U2F_V[10].y, U2F_V[10].z);                          // world up, seen from the camera
+  let m = v * mid;
+  let over = 0.6 * amount(to_ndc(m + vup * wide * 0.5)) + 0.4 * amount(to_ndc(m + vup * wide));
+  let open = exp(-0.45 * over);
+  const N = 12;
+  let step_z = (z1 - z0) / f32(N);
+  var dens: array<f32, N>;
+  var total = 0.0;
+  let len = length(ray);
+  for (var i = 0; i < N; i++) {
+    let z = z0 + (f32(i) + jitter) * step_z;
+    let g = (z - mid) / wide;
+    let p = ray * z + cam;
+    let q = p * 2.1 - vec3f(0.0, 0.0, Q[1].x * 0.5);
+    let n1 = noise(q + vec3f(0.0, Q[1].x * 0.12, 0.0));
+    let n2 = noise(q * 2.7 + n1 * 1.5);
+    let n3 = noise(q * 6.3 + n2);
+    let n0 = n1 * 0.55 + n2 * 0.3 + n3 * 0.15;
+    let near = 1.0 - smoothstep(12.0, 45.0, z);                                    // far away the wisps would only be noise
+    let d = exp(-g * g);
+    total += d;
+    dens[i] = d * mix(1.0, 2.1 * smoothstep(0.3, 0.72, n0), min(Q[0].w * near, 1.0));
+  }
+  var T = 1.0;
+  var sum = vec3f(0.0);
+  for (var i = 0; i < N; i++) {
+    let z = z0 + (f32(i) + jitter) * step_z;
+    let clear = saturate((zs - z) / step_z + 0.5);                                 // ends softly at whatever stands in it
+    if (clear <= 0.0) { break; }
+    let k = dens[i] / max(total, 1e-3) * tau * clear;
+    if (k < 1e-4) { continue; }
+    let a = 1.0 - exp(-k);
+    var l = base * mix(0.62, 1.15, open);
+    if (night) { l += u2fx_fx_light(ray * z + cam, 0.6 * (1.0 - open)) * Q[1].y * mix(vec3f(0.8), min(base * 2.0, vec3f(1.0)), 0.5); }
+    sum += l * (Q[2].x * a * T);
+    T *= 1.0 - a;
+    if (T < 0.01) { break; }
+  }
+  sum = got.rgb + sum * (1.0 - got.a);                                             // the rest is farther away, behind the simulated air
+  OUT[at] = pack2x16float(sum.rg);
+  OUT[at + 1u] = pack2x16float(vec2f(sum.b, 1.0 - T * (1.0 - got.a)));
+}
+`;
+  function fxShader(code, entry, ms) {
+    const m = code.match(new RegExp(`@fragment\\s+fn\\s+${entry ?? '\\w+'}\\s*\\(([^{]*?)\\)\\s*->\\s*@location\\(0\\)\\s*vec4f\\s*\\{`));
+    const pos = code.match(/struct\s+VOut\s*\{[^}]*?@builtin\(position\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(\w+)\s*:/)?.[1];
+    if (!m || !pos || /@group\([23]\)/.test(code)) return null;
+    const args = m[1].trim().replace(/,$/, '');
+    const plain = args.replace(/@builtin\(\w+\)\s*/g, '');
+    const names = [...plain.matchAll(/(\w+)\s*:/g)].map((x) => x[1]);
+    const at = plain.match(/(\w+)\s*:\s*VOut\b/)?.[1];
+    if (!at) return null;
+    return code.replace(m[0], () => `fn u2fx_fx_inner(${plain}) -> vec4f {`) + `
+@group(2) @binding(0) var<uniform> U2F_V: array<vec4f, 200>;                    // VisU: 3 counts, 8 view, 12 projection, 28 camera, 35 number of cars, 36 lights, 84 beams, 132 lamps, 164 cars
+override U2FX_LIT: f32 = 0.0;                                                   // 1 = smoke, 0 = fences, windows and so on
+struct U2fxOut { @location(0) c: vec4f, @location(1) l: vec4f }
+${fxLightWgsl('')}
+@group(2) @binding(1) var u2fx_fx_z: texture_depth_${ms ? 'multisampled_' : ''}2d;
+fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(abs(c.z / select(c.w, 1e-5, abs(c.w) < 1e-5)), 0.02, 2000.0); }
+@fragment fn u2fx_fx_fs(${args}) -> U2fxOut {
+  let c = u2fx_fx_inner(${names.join(', ')});
+  let dim = vec2i(textureDimensions(u2fx_fx_z));
+  let z = textureLoad(u2fx_fx_z, clamp(vec2i(${at}.${pos}.xy * 2.0), vec2i(0), dim - 1), 0);
+  let a = saturate(c.a) * smoothstep(0.08, 0.4, u2fx_fx_lin(z) - u2fx_fx_lin(${at}.${pos}.z));     // things lying on a surface, like skid marks, don't count
+  var o: U2fxOut;
+  o.c = vec4f(dot(clamp(c.rgb, vec3f(0.0), vec3f(24.0)), vec3f(0.299, 0.587, 0.114)) * a, a, 0.0, a);
+  o.l = vec4f(0.0, 0.0, 0.0, a);
+  if (U2FX_LIT > 0.5 && a > 0.003 && (bitcast<u32>(U2F_V[3].x) & 512u) != 0u && U2F_V[4].w < 0.5) {      // out in the world, at night
+    let w = u2fx_fx_lin(${at}.${pos}.z);
+    let ndc = ${at}.${pos}.xy * 4.0 / vec2f(dim) - 1.0;
+    let v = vec3f((vec2f(ndc.x, -ndc.y) - U2F_V[14].xy) / vec2f(U2F_V[12].x, U2F_V[13].y), 1.0) * w;
+    let p = vec3f(dot(U2F_V[8].xyz, v), dot(U2F_V[9].xyz, v), dot(U2F_V[10].xyz, v)) + U2F_V[28].xyz;
+    o.l = vec4f(u2fx_fx_light(p, a) * a, a);
+  }
+  return o;
+}
+`;
+  }
+  // The game's puffs of smoke and dust, told apart from other see-through things by the kind of vertex shader they use
+  const FX_SMOKE = /^\/\/ vs_main: vs_1_1, 17 instructions, vs_kmax 13\b/;
+  const FX_NEON = /^\/\/ vs_main: vs_1_1, 15 instructions, vs_kmax 10\b/;       // the sheet of glow under a car
+  // Note the game's see-through pipelines; ours are made once the first of their draws shows up
+  function fxNote(dev, desc, pipe) {
+    const t = desc?.fragment?.targets?.[0];
+    const b = t?.blend;
+    if (!b || t.format !== 'rgba16float' || !/^p\d/.test(desc.label ?? '')) return;
+    const smoke = b.color?.srcFactor === 'src-alpha' && b.color?.dstFactor === 'one-minus-src-alpha' && b.alpha?.srcFactor === 'zero' && b.alpha?.dstFactor === 'one-minus-src-alpha';
+    const vs = SM.vsCode.get(desc.vertex?.module) ?? '';
+    const puff = smoke && FX_SMOKE.test(vs);
+    FX.info.set(pipe, { dev, desc: { ...desc }, smoke, puff, sheet: !smoke && b.color?.srcFactor === 'src-alpha' && b.color?.dstFactor === 'one' && FX_NEON.test(vs), state: 0 });
+  }
+  function fxMake(pipe, info) {
+    const { dev, desc } = info;
+    const z = SSR.parts.z?.v;
+    if (info.state || FX.off || !z || !SM.dev) return;
+    info.state = 1;
+    const ms = (viewMs.get(z) ?? 1) > 1;
+    const bgls = SSR.layoutBGLs.get(desc.layout);
+    const text = FX.code.get(desc.fragment.module);
+    if (!bgls || bgls.length !== 2 || !text || [...(desc.vertex.buffers ?? [])].length) { FX.log.unusable++; return; }
+    let own = FX.mods.get(desc.fragment.module);
+    dev.pushErrorScope('validation');
+    try {
+      if (!own) {
+        const code = fxShader(text, desc.fragment.entryPoint, ms);
+        own = { mod: code && origCreateShaderModule.call(dev, { label: 'u2fx smoke', code }) };
+        FX.mods.set(desc.fragment.module, own);
+      }
+      if (!own.mod) { FX.log.unusable++; return; }
+      FX.bgl ??= dev.createBindGroupLayout({ label: 'u2fx smoke', entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth', multisampled: ms } }] });
+      origCreateRenderPipelineAsync.call(dev, {
+        label: 'u2fx smoke',
+        layout: origCreatePipelineLayout.call(dev, { label: 'u2fx smoke', bindGroupLayouts: [...bgls, FX.bgl] }),
+        vertex: desc.vertex,
+        fragment: { module: own.mod, entryPoint: 'u2fx_fx_fs', constants: { ...(desc.fragment.constants ?? {}), U2FX_LIT: info.puff ? 1 : 0 }, targets: ['rg16float', 'rgba16float'].map((format) => ({ format, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } })) },
+        primitive: desc.primitive,
+      }).then((p) => { FX.pipes.set(pipe, p); FX.log.pipelines++; }, (e) => { FX.log.unusable++; FX.log.error = String(e?.message ?? e).slice(0, 600); });
+    } finally {
+      dev.popErrorScope().then((e) => { if (e) FX.log.error = e.message.slice(0, 600); }, () => {});
+    }
+  }
+  // Smoke is what's drawn in ever changing amounts with the same picture on it; other effects with this shader keep theirs
+  function volIs(n) {
+    const tex = FX.texOf.get(FX.bg1?.bg);
+    if (!tex) return false;
+    let g = FX.groups.get(tex);
+    if (!g) {
+      if (FX.groups.size > 60) FX.groups.clear();
+      FX.groups.set(tex, g = { size: `${tex.width}x${tex.height}`, format: tex.format, label: tex.label, draws: 0, sizes: {}, smoke: false });
+    }
+    g.draws++;
+    if (g.sizes[n] || Object.keys(g.sizes).length < 40) g.sizes[n] = (g.sizes[n] ?? 0) + 1;
+    if (!g.smoke && Object.keys(g.sizes).filter((x) => x % 9).length >= 5) g.smoke = true;     // others grow too: tire tracks by 27 vertices, some by 18 or 54
+    return g.smoke;
+  }
+  const VOL = { state: 'waiting for smoke', error: null, draws: 0, maps: 0, pipes: new WeakMap(), cards: [], neon: [], neonAge: 9, sheets: 0, neonSeen: 0, neonPipes: new WeakMap(), lists: new WeakMap(), ready: false, flushes: 0, lastFlushes: 1, stepped: true, puffed: false, wasPuffed: false, activeUntil: 0, turn: 0, fresh: true, off: false, on: false, empty: true, w: 0, h: 0 };
+  function volFail(msg) {
+    VOL.off = true; VOL.ready = false;
+    VOL.state = 'off after an error'; VOL.error = String(msg).slice(0, 600);
+    console.error('[u2fx] 3D smoke switched off:', msg);
+    try { if (VOL.buf) SM.dev.queue.writeBuffer(VOL.buf, 0, new Uint32Array(3)); } catch { /* ignore */ }
+  }
+  const volWanted = () => volOn() && (CMP.side(1) ?? TUNE.ssr).smokeThick > 0;       // smoke
+  const mistWanted = () => volOn() && (CMP.side(1) ?? TUNE.ssr).rainMist > 0;       // spray in the rain
+  const volOn = () => !VOL.off && !FX.off && !!SM.dev && !CMP.whole('original') && !!SSR.hist && SM.log.pictures > 0 && smUsed();
+  // What smoke and spray share: the air and the walk through it
+  function volBase(dev, ms) {
+    const F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE;
+    const depth = { sampleType: 'depth', multisampled: ms }, raw = { sampleType: 'unfilterable-float' }, ro = { type: 'read-only-storage' }, rw = { type: 'storage' }, un = { type: 'uniform' };
+    const vol3 = { sampleType: 'float', viewDimension: '3d' }, out3 = { access: 'write-only', format: 'rgba16float', viewDimension: '3d' };
+    VOL.bgl ??= dev.createBindGroupLayout({ label: 'u2fx volume cards', entries: [{ binding: 0, visibility: F, buffer: un }, { binding: 1, visibility: F, texture: depth }, { binding: 2, visibility: F, buffer: ro }] });
+    if (!VOL.marchBgl) {
+      const layout = (bgl) => origCreatePipelineLayout.call(dev, { label: 'u2fx volume', bindGroupLayouts: [bgl] });
+      const make = (bgl, module, entryPoint) => origCreateComputePipelineAsync.call(dev, { label: `u2fx volume ${entryPoint}`, layout: layout(bgl), compute: { module, entryPoint } });
+      VOL.marchBgl = dev.createBindGroupLayout({ label: 'u2fx volume', entries: [
+        ...[un, , , , , un, ro, ro, rw, ro, ro].flatMap((buffer, binding) => (buffer ? [{ binding, visibility: C, buffer }] : [])),
+        { binding: 1, visibility: C, texture: depth }, { binding: 2, visibility: C, texture: raw }, { binding: 3, visibility: C, texture: raw }, { binding: 4, visibility: C, texture: vol3 }, { binding: 11, visibility: C, texture: vol3 }, { binding: 12, visibility: C, sampler: {} }, { binding: 13, visibility: C, texture: vol3 }] });
+      VOL.simBgl = dev.createBindGroupLayout({ label: 'u2fx volume air', entries: [
+        ...[un, un, rw, rw, rw, ro, ro, ro].map((buffer, binding) => ({ binding, visibility: C, buffer })),
+        { binding: 8, visibility: C, texture: raw }, { binding: 9, visibility: C, texture: raw }, { binding: 10, visibility: C, texture: vol3 }, { binding: 11, visibility: C, sampler: {} },
+        { binding: 12, visibility: C, storageTexture: out3 }, { binding: 13, visibility: C, storageTexture: out3 }, { binding: 14, visibility: C, texture: { sampleType: 'float' } },
+          { binding: 15, visibility: C, texture: vol3 }, { binding: 16, visibility: C, storageTexture: out3 }, { binding: 17, visibility: C, buffer: rw }] });
+      const march = origCreateShaderModule.call(dev, { label: 'u2fx volume', code: volMarch(ms) }), sim = origCreateShaderModule.call(dev, { label: 'u2fx volume air', code: simWgsl() });
+      Promise.all([make(VOL.marchBgl, march, 'main'), ...['begin', 'splat', 'step_air', 'light'].map((x) => make(VOL.simBgl, sim, x))])
+        .then(([main, begin, splat, stepAir, light]) => { VOL.sim = { begin, splat, stepAir, light }; VOL.march = main; }, (e) => volFail(e?.message ?? e));
+      simInit(dev);
+    }
+  }
+  function mistMake() {
+    if (VOL.marchBgl || !SSR.parts.z?.v || !SSR.probe) return;
+    const dev = SM.dev;
+    dev.pushErrorScope('validation');
+    try { volBase(dev, (viewMs.get(SSR.parts.z.v) ?? 1) > 1); } finally { dev.popErrorScope().then((e) => { if (e) volFail(e.message); }, () => {}); }
+  }
+  function volMake(pipe, info) {
+    if (info.vol !== undefined || !SSR.parts.z?.v || !SM.dev || !SSR.probe || VOL.off) return;
+    info.vol = null;
+    const { dev, desc } = info;
+    const ms = (viewMs.get(SSR.parts.z.v) ?? 1) > 1;
+    const bgls = SSR.layoutBGLs.get(desc.layout);
+    const fsText = FX.code.get(desc.fragment.module) ?? '';
+    const usable = bgls?.length === 2 && ![...(desc.vertex.buffers ?? [])].length;
+    const code = usable && volCards(fsText, desc.fragment.entryPoint, ms);
+    const list = usable && simList(SM.vsCode.get(desc.vertex.module) ?? '', desc.vertex.entryPoint, fsText, desc.fragment.entryPoint);
+    if (!code || !list) { VOL.error = 'unexpected smoke shader'; return; }
+    dev.pushErrorScope('validation');
+    try {
+      volBase(dev, ms);
+      const opt = desc.fragment.constants ? { constants: desc.fragment.constants } : {};
+      const target = (format, operation) => { const b = { srcFactor: 'one', dstFactor: 'one', operation }; return { format, blend: { color: b, alpha: b } }; };
+      const mod = (label, text) => origCreateShaderModule.call(dev, { label, code: text });
+      const all = [
+        origCreateRenderPipelineAsync.call(dev, { label: 'u2fx volume cards',
+          layout: origCreatePipelineLayout.call(dev, { label: 'u2fx volume cards', bindGroupLayouts: [...bgls, VOL.bgl] }),
+          vertex: desc.vertex, primitive: desc.primitive,
+          fragment: { module: mod('u2fx volume cards', code), entryPoint: 'u2fx_fx_fs', ...opt, targets: VOL_TARGETS.map((t) => target(...t)) } }),
+        origCreateRenderPipelineAsync.call(dev, { label: 'u2fx volume puffs',
+          layout: origCreatePipelineLayout.call(dev, { label: 'u2fx volume puffs', bindGroupLayouts: [...bgls, VOL.listBgl] }),
+          vertex: { ...desc.vertex, module: mod('u2fx volume puffs', list.vs), entryPoint: 'u2fx_list_vs' }, primitive: { topology: 'triangle-list' },
+          fragment: { module: mod('u2fx volume puffs', list.fs), entryPoint: 'u2fx_list_fs', ...opt, targets: [{ format: 'rgba32float' }, { format: 'rgba16float' }] } })];
+      Promise.all(all).then(([cards, puffs]) => { VOL.lists.set(pipe, puffs); VOL.pipes.set(pipe, cards); }, (e) => volFail(e?.message ?? e));
+    } finally { dev.popErrorScope().then((e) => { if (e) volFail(e.message); }, () => {}); }
+  }
+  function simNeonMake(pipe, info) {
+    if (!VOL.neonBgl) return;               // with the first smoke
+    info.vol = null;
+    const { dev, desc } = info;
+    const bgls = SSR.layoutBGLs.get(desc.layout);
+    const code = bgls?.length === 2 && ![...(desc.vertex.buffers ?? [])].length && simNeon(SM.vsCode.get(desc.vertex.module) ?? '', desc.vertex.entryPoint);
+    if (!code) return;
+    dev.pushErrorScope('validation');
+    try {
+      const b = { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' };
+      origCreateRenderPipelineAsync.call(dev, { label: 'u2fx volume neon',
+        layout: origCreatePipelineLayout.call(dev, { label: 'u2fx volume neon', bindGroupLayouts: [...bgls, VOL.neonBgl] }),
+        vertex: { ...desc.vertex, module: origCreateShaderModule.call(dev, { label: 'u2fx volume neon', code }), entryPoint: 'u2fx_neon_vs' },
+        primitive: { ...(desc.primitive ?? {}), cullMode: 'none' },
+        fragment: { ...desc.fragment, targets: [{ format: 'rgba16float', blend: { color: b, alpha: b } }] },
+      }).then((p) => VOL.neonPipes.set(pipe, p), (e) => { VOL.error = String(e?.message ?? e).slice(0, 600); });
+    } finally { dev.popErrorScope().then((e) => { if (e) { VOL.neonPipes.delete(pipe); VOL.error = e.message.slice(0, 600); } }, () => {}); }
+  }
+  function simInit(dev) {
+    const B = GPUBufferUsage, T = GPUTextureUsage, V = GPUShaderStage.VERTEX;
+    const buf = (size, usage) => dev.createBuffer({ label: 'u2fx volume air', size, usage });
+    VOL.set = dev.createBuffer({ label: 'u2fx volume settings', size: 48, usage: B.UNIFORM | B.COPY_DST });
+    VOL.simSet = buf(64, B.UNIFORM | B.COPY_DST);
+    VOL.state = 'starting';
+    VOL.box = buf(64 * 16, B.STORAGE);
+    VOL.fed = buf(SIM_X * SIM_X * SIM_Z * 4, B.STORAGE | B.COPY_DST);
+    VOL.occ = buf((SIM_X / 8) ** 2 * (SIM_Z / 8) * 4, B.STORAGE | B.COPY_DST);
+    VOL.drawSet = buf(256 * 64, B.UNIFORM | B.COPY_DST);
+    const tex = (size, format, dimension, usage) => dev.createTexture({ label: 'u2fx volume air', size, format, dimension, usage }).createView();
+    const cube = () => tex([SIM_X, SIM_X, SIM_Z], 'rgba16float', '3d', T.STORAGE_BINDING | T.TEXTURE_BINDING);
+    VOL.airs = [cube(), cube()];
+    VOL.mists = [cube(), cube()];
+    VOL.jobs = buf(32, B.STORAGE | B.COPY_SRC);
+    VOL.go = buf(32, B.INDIRECT | B.COPY_DST);          // a copy: the same pass can't both start from it and hold it writable
+    VOL.lit = cube();
+    VOL.listTex = ['rgba32float', 'rgba16float'].map((x) => tex([SIM_PUFFS, 1], x, '2d', T.RENDER_ATTACHMENT | T.TEXTURE_BINDING));
+    VOL.neonTex = tex([SIM_X, SIM_X], 'rgba16float', '2d', T.RENDER_ATTACHMENT | T.TEXTURE_BINDING);
+    VOL.listBgl = dev.createBindGroupLayout({ label: 'u2fx volume puffs', entries: [{ binding: 0, visibility: V, buffer: { type: 'uniform' } }, { binding: 1, visibility: V, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 } }] });
+    VOL.neonBgl = dev.createBindGroupLayout({ label: 'u2fx volume neon', entries: [{ binding: 0, visibility: V, buffer: { type: 'uniform' } }, { binding: 1, visibility: V, buffer: { type: 'read-only-storage' } }] });
+  }
+  function volSize(w, h) {
+    const T = GPUTextureUsage, B = GPUBufferUsage;
+    for (const x of [...(VOL.tex ?? []), VOL.buf]) if (x) SSR.grave.push({ tex: x, frame: SSR.frame });
+    VOL.w = w; VOL.h = h;
+    VOL.tex = VOL_TARGETS.map(([format]) => SM.dev.createTexture({ label: 'u2fx volume', size: [w, h], format, usage: T.RENDER_ATTACHMENT | T.TEXTURE_BINDING }));
+    VOL.views = VOL.tex.map((t) => t.createView());
+    VOL.buf = SM.dev.createBuffer({ label: 'u2fx volume', size: VOL_AT * 4 + w * h * 12, usage: B.STORAGE | B.COPY_DST });
+    VOL.head ??= SM.dev.createBuffer({ label: 'u2fx volume size', size: 16, usage: B.COPY_SRC | B.COPY_DST });
+    SM.dev.queue.writeBuffer(VOL.head, 0, new Uint32Array([w, h, 1, 0]));
+    VOL.bg = null;
+    smBind();
+  }
+  function volBind(U, z) {
+    const dev = SM.dev, buffer = (binding, b, extra) => ({ binding, resource: { buffer: b, ...extra } }), visu = buffer(0, U.buf, { offset: U.off, size: 3200 });
+    const group = (label, layout, entries) => origCreateBindGroup.call(dev, { label, layout, entries });
+    VOL.bg = group('u2fx volume cards', VOL.bgl, [visu, { binding: 1, resource: z }, buffer(2, VOL.box)]);
+    VOL.listBg = group('u2fx volume puffs', VOL.listBgl, [visu, buffer(1, VOL.drawSet, { size: 16 })]);
+    VOL.neonBg = group('u2fx volume neon', VOL.neonBgl, [visu, buffer(1, VOL.box)]);
+    // [k]: k = which of the two airs is the newer one
+    VOL.marchBg = VOL.airs.map((air, k) => group('u2fx volume', VOL.marchBgl, [visu, { binding: 1, resource: z }, { binding: 2, resource: VOL.views[0] }, { binding: 3, resource: VOL.views[1] }, { binding: 4, resource: air },
+      buffer(5, VOL.set), buffer(6, SM.tiles), buffer(7, SM.depth), buffer(8, VOL.buf), buffer(9, VOL.box), buffer(10, VOL.occ), { binding: 11, resource: VOL.lit }, { binding: 12, resource: SSR.sampler }, { binding: 13, resource: VOL.mists[k] }]));
+    // [k]: reads air k, writes the other one
+    VOL.simBg = VOL.airs.map((air, k) => group('u2fx volume air', VOL.simBgl, [visu, buffer(1, VOL.simSet), buffer(2, VOL.box), buffer(3, VOL.fed), buffer(4, VOL.occ), buffer(5, SSR.probe, { size: 12325 * 16 }), buffer(6, SM.tiles), buffer(7, SM.depth),
+      { binding: 8, resource: VOL.listTex[0] }, { binding: 9, resource: VOL.listTex[1] }, { binding: 10, resource: air }, { binding: 11, resource: SSR.sampler }, { binding: 12, resource: VOL.airs[1 - k] }, { binding: 13, resource: VOL.lit }, { binding: 14, resource: VOL.neonTex },
+      { binding: 15, resource: VOL.mists[k] }, { binding: 16, resource: VOL.mists[1 - k] }, buffer(17, VOL.jobs)]));
+    VOL.ver = SSR.ver;
+  }
+  const volDraw = (p, d) => {
+    p.setBindGroup(0, d.g0.bg, d.g0.off);
+    p.setBindGroup(1, d.g1.bg, d.g1.off);
+    if (d.ib) {
+      if (d.ib.size === undefined) p.setIndexBuffer(d.ib.b, d.ib.fmt, d.ib.off); else p.setIndexBuffer(d.ib.b, d.ib.fmt, d.ib.off, d.ib.size);
+      p.drawIndexed(...d.args);
+    } else p.draw(...d.args);
+  };
+  function neonDraw(enc) {
+    const g = origBeginRenderPass.call(enc, { label: 'u2fx volume neon', colorAttachments: [{ view: VOL.neonTex, loadOp: VOL.neonAge ? 'clear' : 'load', clearValue: [0, 0, 0, 0], storeOp: 'store' }] });
+    for (const d of VOL.neon) { origSetPipeline.call(g, d.pipe); g.setBindGroup(2, VOL.neonBg); volDraw(g, d); }
+    g.end();
+    VOL.sheets = VOL.neon.length + (VOL.neonAge ? 0 : VOL.sheets);
+    if (VOL.neon.length) VOL.neonAge = 0;
+    VOL.neon = [];
+  }
+  function simStep(enc, cards, t) {
+    const dev = SM.dev, data = new Uint32Array(64 * 64);
+    const list = [];
+    let puffs = 0;
+    for (const d of cards) {
+      const [n, , first, base] = d.args;
+      const count = Math.floor(n / 6);
+      if (!count || list.length >= 64 || puffs + count > SIM_PUFFS || !VOL.lists.get(d.game)) continue;
+      const per = d.ib ? 4 : 6;                        // corners stored per puff
+      data.set([puffs, d.ib ? base + first / 6 * 4 : first, per, 0], list.length * 64);
+      list.push(d);
+      puffs += count;
+    }
+    if (list.length) dev.queue.writeBuffer(VOL.drawSet, 0, data, 0, list.length * 64);
+    dev.queue.writeBuffer(VOL.simSet, 0, new Float32Array([puffs, t.smokeFade, t.smokeSpread, t.smokeRise, t.smokePush, t.smokeThick * SIM_THICK, t.smokeLight, (performance.now() / 1000) % 3600, VOL.fresh0 ? 0 : 1, VOL.neonAge > 1 ? 0 : VOL.sheets, t.rainMist, Math.ceil(VOL.w / 8) + Math.ceil(VOL.h / 8) * 4096, t.sprayFade, 0, 0, 0]));
+    VOL.fresh0 = true;
+    const pass = (label, views) => origBeginRenderPass.call(enc, { label, colorAttachments: views.map((view) => ({ view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
+    const l = pass('u2fx volume puffs', VOL.listTex);
+    list.forEach((d, i) => { origSetPipeline.call(l, VOL.lists.get(d.game)); l.setBindGroup(2, VOL.listBg, [i * 256]); volDraw(l, d); });
+    l.end();
+    const run = (label, k, jobs) => {
+      const c = enc.beginComputePass({ label });
+      c.setBindGroup(0, VOL.simBg[k]);
+      for (const [pipe, n] of jobs) { c.setPipeline(pipe); if (n) c.dispatchWorkgroups(n); else c.dispatchWorkgroupsIndirect(VOL.go, 0); }
+      c.end();
+    };
+    const S = VOL.sim, k = VOL.turn;                   // 'begin' sees on the GPU whether there's any smoke or spray; if not, the rest has nothing to do
+    if (puffs || VOL.puffs !== 0) enc.clearBuffer(VOL.fed);
+    enc.clearBuffer(VOL.occ);
+    run('u2fx volume begin', k, [[S.begin, 1]]);
+    enc.copyBufferToBuffer(VOL.jobs, 0, VOL.go, 0, 32);
+    if (VOL.neonAge > 1 && VOL.sheets) neonDraw(enc);      // no neon in sight any more
+    run('u2fx volume air', k, [...(puffs ? [[S.splat, Math.ceil(puffs / 16)]] : []), [S.stepAir]]);
+    VOL.turn = 1 - k;
+    run('u2fx volume light', VOL.turn, [[S.light]]);
+    VOL.stepped = true;
+    VOL.puffs = puffs;
+    VOL.air = (VOL.air ?? 0) + 1;
+  }
+  const SIM_THICK = 3;                               // so that thickness 1 looks as thick as the game's smoke
+  function volFlush(gameEnc) {
+    const cards = VOL.cards;
+    VOL.cards = [];
+    const U = SSR.parts.U?.v, z = SSR.parts.z?.v;
+    const now = performance.now();
+    const t = CMP.side(1) ?? TUNE.ssr;
+    if (cards.length) VOL.activeUntil = now + Math.min(t.smokeFade * 6, 60) * 1000 + 500;
+    const last = ++VOL.flushes >= VOL.lastFlushes;
+    const rain = mistWanted();
+    if (rain) mistMake();
+    const alive = rain || (VOL.ready && now < VOL.activeUntil);
+    if ((!cards.length && !alive) || !(rain || volWanted()) || !VOL.march || !U || !z) {
+      if (VOL.on && last) { gameEnc.clearBuffer(VOL.buf, 0, 16); VOL.on = false; VOL.fresh0 = false; }
+      return;
+    }
+    if (VOL.testing) return;
+    const test = !VOL.ready;       // first in a command list of its own; until that went well the game keeps drawing its cards
+    // The air moves on once per picture: together with the puffs, or, if the last picture had none, right away
+    if (cards.length) VOL.puffed = true;
+    const move = test || (!VOL.stepped && (cards.length > 0 || !VOL.wasPuffed || last));
+    if (!test && !move && !cards.length && !last && !VOL.neon.length) return;
+    if (test) { VOL.testing = true; SM.dev.pushErrorScope('validation'); }
+    const enc = test ? SM.dev.createCommandEncoder({ label: 'u2fx volume test' }) : gameEnc;
+    try {
+      const w = Math.max(1, SSR.hist.w >> 2), h = Math.max(1, SSR.hist.h >> 2);
+      if (w !== VOL.w || h !== VOL.h) volSize(w, h);
+      if (VOL.ver !== SSR.ver || !VOL.bg) volBind(U, z);
+      if (VOL.neon.length && !test) neonDraw(enc);
+      if (move) simStep(enc, cards, t);
+      SM.dev.queue.writeBuffer(VOL.set, 0, new Float32Array([w, h, t.smokeThick * SIM_THICK, t.smokeWisps, (now / 1000) % 3600, t.smokeLight, 1, VOL.empty && !cards.length ? 0 : 1, 1 - 0.6 * t.smokeGray, t.sprayWhite, 0, 0]));
+      const clear = VOL.empty || test;
+      if (test || cards.length) {
+        const p = origBeginRenderPass.call(enc, { label: 'u2fx volume cards', colorAttachments: VOL.views.map((view) => ({ view, loadOp: clear ? 'clear' : 'load', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
+        for (const d of cards) { origSetPipeline.call(p, d.pipe); p.setBindGroup(2, VOL.bg); volDraw(p, d); }
+        p.end();
+        if (!test) VOL.empty = false;
+      }
+      if (test || last || !VOL.on) {                   // the scene is complete now
+        const c = enc.beginComputePass({ label: 'u2fx volume' });
+        c.setPipeline(VOL.march);
+        c.setBindGroup(0, VOL.marchBg[VOL.turn]);
+        c.dispatchWorkgroupsIndirect(VOL.go, 12);
+        c.end();
+        VOL.maps++;
+        if (!test) { enc.copyBufferToBuffer(VOL.head, 0, VOL.buf, 0, 16); enc.copyBufferToBuffer(VOL.jobs, 24, VOL.buf, 8, 4); VOL.on = true; }
+      }
+      if (cards.length) VOL.draws = cards.length;
+      if (test) SM.dev.queue.submit([enc.finish()]);
+    } catch (err) { volFail(err?.message ?? err); }
+    if (test) {
+      SM.dev.popErrorScope().then((err) => {
+        VOL.testing = false;
+        if (err) volFail(err.message);
+        else if (!VOL.off) { VOL.ready = true; VOL.state = 'live'; console.log('[u2fx] 3D smoke live'); }
+      }, (e) => volFail(e?.message ?? e));
+    }
+  }
+  function fxSize(w, h) {        // buffer and picture for this screen size
+    const row = Math.ceil(w * 4 / 256) * 256, wide = Math.ceil(w * 8 / 256) * 256;
+    const T = GPUTextureUsage, B = GPUBufferUsage;
+    if (FX.tex) SSR.grave.push({ tex: FX.tex, frame: SSR.frame }, { tex: FX.lit, frame: SSR.frame }, { tex: FX.buf, frame: SSR.frame });
+    FX.w = w; FX.h = h; FX.row = row; FX.wide = wide;
+    FX.tex = SM.dev.createTexture({ label: 'u2fx smoke', size: [w, h], format: 'rg16float', usage: T.RENDER_ATTACHMENT | T.COPY_SRC });
+    FX.view = FX.tex.createView();
+    FX.lit = SM.dev.createTexture({ label: 'u2fx smoke light', size: [w, h], format: 'rgba16float', usage: T.RENDER_ATTACHMENT | T.COPY_SRC });
+    FX.litView = FX.lit.createView();
+    FX.buf = SM.dev.createBuffer({ label: 'u2fx smoke', size: FX_AT + (row + wide) * h, usage: B.STORAGE | B.COPY_DST });
+    FX.head ??= SM.dev.createBuffer({ label: 'u2fx smoke size', size: 16, usage: B.COPY_SRC | B.COPY_DST });
+    SM.dev.queue.writeBuffer(FX.head, 0, new Uint32Array([w, h, row / 4, wide / 4]));
+    smBind();
+  }
+  function fxFlush(gameEnc) {
+    const draws = FX.draws;
+    FX.draws = [];
+    if (FX.off || !SM.dev) return;
+    const first = FX.fresh;
+    const U = SSR.parts.U?.v, z = SSR.parts.z?.v;
+    if (!draws.length || !U || !z || !SSR.hist || FX.trust === false || !CMP.sets().some((t) => t?.smokeHide > 0 || t?.smokeLight > 0) || CMP.whole('original')) {
+      if (first && FX.on) { gameEnc.clearBuffer(FX.buf, 0, 16); FX.on = false; }
+      if (first) FX.fresh = false;
+      return;
+    }
+    const test = FX.trust === undefined;       // the first time in a command list of its own, so a mistake can't spoil the game's picture
+    if (test) { FX.trust = false; SM.dev.pushErrorScope('validation'); }
+    const enc = test ? SM.dev.createCommandEncoder({ label: 'u2fx smoke test' }) : gameEnc;
+    try {
+      const w = Math.max(1, SSR.hist.w >> 1), h = Math.max(1, SSR.hist.h >> 1);
+      if (w !== FX.w || h !== FX.h) fxSize(w, h);
+      if (FX.ver !== SSR.ver || !FX.bg) {
+        FX.bg = origCreateBindGroup.call(SM.dev, { label: 'u2fx smoke', layout: FX.bgl, entries: [{ binding: 0, resource: { buffer: U.buf, offset: U.off, size: 3200 } }, { binding: 1, resource: z }] });
+        FX.ver = SSR.ver;
+      }
+      const p = origBeginRenderPass.call(enc, { label: 'u2fx smoke', colorAttachments: [FX.view, FX.litView].map((view) => ({ view, loadOp: FX.empty || test ? 'clear' : 'load', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
+      let pipe = null;
+      for (const d of draws) {
+        if (d.pipe !== pipe) { origSetPipeline.call(p, d.pipe); p.setBindGroup(2, FX.bg); pipe = d.pipe; }
+        p.setBindGroup(0, d.g0.bg, d.g0.off);
+        p.setBindGroup(1, d.g1.bg, d.g1.off);
+        if (d.ib) {
+          if (d.ib.size === undefined) p.setIndexBuffer(d.ib.b, d.ib.fmt, d.ib.off); else p.setIndexBuffer(d.ib.b, d.ib.fmt, d.ib.off, d.ib.size);
+          p.drawIndexed(...d.args);
+        } else p.draw(...d.args);
+      }
+      p.end();
+      enc.copyTextureToBuffer({ texture: FX.tex }, { buffer: FX.buf, offset: FX_AT, bytesPerRow: FX.row, rowsPerImage: h }, [w, h]);
+      enc.copyTextureToBuffer({ texture: FX.lit }, { buffer: FX.buf, offset: FX_AT + FX.row * h, bytesPerRow: FX.wide, rowsPerImage: h }, [w, h]);
+      enc.copyBufferToBuffer(FX.head, 0, FX.buf, 0, 16);
+      FX.log.draws = draws.length;
+      FX.log.maps++;
+      if (test) SM.dev.queue.submit([enc.finish()]);
+      else { FX.on = true; FX.fresh = FX.empty = false; }
+    } catch (err) { fxFail(err?.message ?? err); }
+    if (test) {
+      SM.dev.popErrorScope().then((err) => {
+        if (err) fxFail(err.message);
+        else if (!FX.off) { FX.trust = true; FX.on = true; FX.log.state = 'live'; console.log('[u2fx] smoke fix live'); }
+      }, (e) => fxFail(e?.message ?? e));
+    }
+  }
+  // For Save report: which see-through and glowing things the game drew in the last few seconds, and how (never where)
+  function fxCount(info, n) {
+    let g = FX.glows.get(info);
+    if (!g) {
+      if (FX.glows.size > 400) return;
+      const d = info.desc, c = d.fragment.targets[0].blend.color;
+      FX.glows.set(info, g = { label: d.label, vs: SM.names.get(d.vertex.module), fs: SM.names.get(d.fragment.module), blend: `${c.srcFactor} ${c.operation ?? 'add'} ${c.dstFactor}`, smoke: info.smoke, depth: d.depthStencil ? { ...d.depthStencil } : null, cull: d.primitive?.cullMode, constants: d.fragment.constants, draws: 0, sizes: {} });
+    }
+    g.draws++;
+    g.at = performance.now();
+    if (g.sizes[n] || Object.keys(g.sizes).length < 40) g.sizes[n] = (g.sizes[n] ?? 0) + 1;
+  }
+  function fxGlows() {
+    const last = Math.max(0, ...[...FX.glows.values()].map((g) => g.at));     // counted back from the last draw: the game may be paused
+    const list = [...FX.glows.values()].filter((g) => last - g.at < 4000).map(({ at, ...g }) => g);
+    return { pictures: SM.log.pictures, list };
+  }
+
+  // Called when the game finishes a pass of its main view: draw what was noted, from the lights
+  function smFlush(gameEnc) {
+    const draws = SM.draws;
+    SM.draws = [];
+    const R = SSR.parts.U?.v;
+    if (!CMP.sets().some((t) => t && (t.lampShadows > 0 || t.headShadows > 0 || t.selfShade > 0))) return;
+    if (LIGHT.day >= 0.5 && performance.now() - LIGHT.dayAt < 1000) return;      // daylight: the final picture doesn't ask for them
+    if (!draws.length || !SM.setup || !R || SM.trust === false || !smUsed()) return;
+    // A new picture starts after the game's last final-picture step. Not counted in browser frames: the game runs on its own clock
+    const first = SM.fresh || SSR.frame - SM.frame > 30;
+    // Try it once in a command list of its own, so a mistake can't spoil the game's picture
+    const test = SM.trust === undefined;
+    if (test) { SM.trust = false; SM.dev.pushErrorScope('validation'); }
+    const enc = test ? SM.dev.createCommandEncoder({ label: 'u2fx shadow test' }) : gameEnc;
+    try {
+      if (SM.ver !== SSR.ver || !SM.setupBg) {
+        SM.setupBg = origCreateBindGroup.call(SM.dev, { label: 'u2fx shadow setup', layout: SM.setupBgl, entries: [{ binding: 0, resource: { buffer: R.buf, offset: R.off, size: VISU_BYTES } }, { binding: 1, resource: { buffer: SM.tiles } }] });
+        SM.ver = SSR.ver;
+      }
+      if (first || test) {
+        const c = enc.beginComputePass({ label: 'u2fx shadow setup' });
+        c.setPipeline(SM.setup);
+        c.setBindGroup(0, SM.setupBg);
+        c.dispatchWorkgroups(1);
+        c.end();
+        SM.log.draws = 0;
+      }
+      const p = origBeginRenderPass.call(enc, { label: 'u2fx shadow map', colorAttachments: [], depthStencilAttachment: { view: SM.view, depthClearValue: 1, depthLoadOp: first || test ? 'clear' : 'load', depthStoreOp: 'store' } });
+      p.setBindGroup(1, SM.drawBg);
+      let pipe = null, ib = null, fmt = null, io = 0;
+      for (const d of draws) {
+        if (d.pipe !== pipe) { p.setPipeline(d.pipe); pipe = d.pipe; }
+        p.setBindGroup(0, d.bg, d.off);
+        if (d.ib) {
+          if (d.ib !== ib || d.fmt !== fmt || d.io !== io) { if (d.is === undefined) p.setIndexBuffer(d.ib, d.fmt, d.io); else p.setIndexBuffer(d.ib, d.fmt, d.io, d.is); ib = d.ib; fmt = d.fmt; io = d.io; }
+          p.drawIndexed(d.n, SM_N, d.first, d.base, d.inst * SM_N);
+        } else p.draw(d.n, SM_N, d.first, d.inst * SM_N);
+      }
+      p.end();
+      enc.copyTextureToBuffer({ texture: SM.tex }, { buffer: SM.depth, bytesPerRow: SM_PX * SM_COLS * 4, rowsPerImage: SM_PX * SM_ROWS }, [SM_PX * SM_COLS, SM_PX * SM_ROWS]);
+      SM.log.draws += draws.length;
+      SM.log.maps++;
+      if (test) SM.dev.queue.submit([enc.finish()]);
+      else { SM.frame = SSR.frame; SM.fresh = false; }
+    } catch (err) { smFail(err?.message ?? err); }
+    if (test) {
+      SM.dev.popErrorScope().then((err) => {
+        if (err) smFail(err.message);
+        else if (!SM.off) { SM.trust = true; SM.log.state = 'live'; console.log('[u2fx] car shadow maps live'); }
+      }, (e) => smFail(e?.message ?? e));
+    }
   }
 
   // ---- hook: pipeline layouts / pipelines / bind groups ----------------------
@@ -1428,6 +4717,7 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       if (m[3] === 'hdrPyrTex') out.push({ g: +m[1], b: +m[2], kind: 'pyr' });
       else if (DEPTH_NAME.test(m[3])) out.push({ g: +m[1], b: +m[2], kind: 'hiz' });
     }
+    if (/^vis composite/.test(label ?? '') && (m = /@group\((\d+)\)\s*@binding\((\d+)\)\s*var\s+zTex\s*:\s*texture_depth/.exec(code))) out.push({ g: +m[1], b: +m[2], kind: 'z' });
     if (/linZ/i.test(label ?? '')) {
       const reS = /@group\((\d+)\)\s*@binding\((\d+)\)\s*var\s+(\w+)\s*:\s*texture_storage_2d<r32float,\s*write>/g;
       while ((m = reS.exec(code))) out.push({ g: +m[1], b: +m[2], kind: 'hiz' });
@@ -1446,6 +4736,19 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     SSR.parts[kind] = { v: same ? cur.v : v, src, frame: SSR.frame, n: (cur?.n ?? 0) + 1 };
   }
 
+  // The game's pipeline layout with our group added as number n. Made once per layout: many pipelines share one
+  const padded = new WeakMap();
+  function padLayout(dev, label, gameLayout, n, ours) {
+    let l = padded.get(gameLayout);
+    if (!l) {
+      const all = [...SSR.layoutBGLs.get(gameLayout)];
+      while (all.length < n) all.push(dev.createBindGroupLayout({ label: 'u2fx empty bgl', entries: [] }));
+      l = origCreatePipelineLayout.call(dev, { label, bindGroupLayouts: [...all, ours] });
+      padded.set(gameLayout, l);
+    }
+    return l;
+  }
+
   function ssrPrepPipeline(dev, desc) {
     const fm = desc?.fragment?.module;
     if (fm && SSR.carModules.has(fm)) {
@@ -1456,12 +4759,26 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
         console.error('[u2fx] unexpected car pipeline layout; car SSR will break this pipeline - disable car-ssr');
         return { desc, kind: null };
       }
-      const padded = [...bgls];
-      while (padded.length < 3) padded.push(dev.createBindGroupLayout({ entries: [] }));
-      padded.push(SSR.bgl);
-      const layout = origCreatePipelineLayout.call(dev, { label: 'u2fx car+ssr layout', bindGroupLayouts: padded });
+      // Without sun shadows the port has no group 2. An empty layout needs nothing bound, so the port's own bindings stay untouched.
+      const layout = padLayout(dev, 'u2fx car+ssr layout', desc.layout, 3, SSR.bgl);
       return { desc: { ...desc, layout }, kind: 'explicit' };
     }
+    if (fm && SSR.plainModules.has(fm)) {
+      ssrInit(dev);
+      return { desc, kind: 'plain' };
+    }
+    if (fm && SM.comp.has(fm)) {        // the final picture reads the car shadow maps as group 2
+      const bgls = SSR.layoutBGLs.get(desc.layout);
+      if (bgls && bgls.length <= 2) {
+        smInit(dev);
+        const layout = padLayout(dev, 'u2fx composite layout', desc.layout, 2, SM.readBgl);
+        return { ...ssrPrepTap({ ...desc, layout }, desc.layout), comp: true };
+      }
+      console.error('[u2fx] unexpected final picture layout - switch car-shadows off');
+    }
+    return ssrPrepTap(desc, desc?.layout);
+  }
+  function ssrPrepTap(desc, gameLayout) {
     // Any other pipeline whose shaders declare VisU / hizTex / hdrPyrTex is a capture source.
     const groups = new Map();
     let label = desc?.label ?? null;
@@ -1474,15 +4791,19 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
         groups.get(g).set(b, kind);
       }
     }
-    if (groups.size) return { desc, kind: 'tap', layout: desc.layout, groups, label: label ?? '?' };
+    if (groups.size) return { desc, kind: 'tap', layout: gameLayout, groups, label: label ?? '?' };
     return { desc, kind: null };
   }
   function ssrTagLayout(l, label, binds) {
     const prev = SSR.layoutTags.get(l);
     SSR.layoutTags.set(l, { label: prev?.label ?? label, binds: new Map([...(prev?.binds ?? []), ...binds]) });
   }
-  function ssrPostPipeline(pipe, info) {
+  function ssrPostPipeline(pipe, info, dev, desc) {
+    if (dev) { cmpNote(pipe, dev, desc); try { fxNote(dev, desc, pipe); } catch { /* ignore */ } }
+    if (info.comp) SM.compPipes.add(pipe);
+    if (info.kind === 'explicit' || (info.kind === 'plain' && desc.layout !== 'auto')) { try { smCarPipe(dev, desc, pipe); } catch (err) { console.error('[u2fx] shadow pipeline', err); } }
     if (info.kind === 'auto' || info.kind === 'explicit') { SSR.carPipes.set(pipe, info.kind); SSR.log.carPipelines++; }
+    if (info.kind === 'plain') { SSR.carPipes.set(pipe, 'plain'); SSR.log.plainPipelines++; }
     if (info.kind === 'tap') {
       if (info.layout === 'auto') {
         // Auto layouts hand out fresh objects per call, so tag what the game asks for.
@@ -1503,12 +4824,12 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   const origCreateRenderPipeline = GPUDevice.prototype.createRenderPipeline;
   GPUDevice.prototype.createRenderPipeline = function (desc) {
     const info = ssrPrepPipeline(this, desc);
-    return ssrPostPipeline(origCreateRenderPipeline.call(this, info.desc), info);
+    return ssrPostPipeline(origCreateRenderPipeline.call(this, info.desc), info, this, desc);
   };
   const origCreateRenderPipelineAsync = GPUDevice.prototype.createRenderPipelineAsync;
   GPUDevice.prototype.createRenderPipelineAsync = function (desc) {
     const info = ssrPrepPipeline(this, desc);
-    return origCreateRenderPipelineAsync.call(this, info.desc).then((p) => ssrPostPipeline(p, info));
+    return origCreateRenderPipelineAsync.call(this, info.desc).then((p) => ssrPostPipeline(p, info, this, desc));
   };
   const origCreateComputePipeline = GPUDevice.prototype.createComputePipeline;
   GPUDevice.prototype.createComputePipeline = function (desc) {
@@ -1525,6 +4846,8 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   GPUDevice.prototype.createBindGroup = function (desc) {
     const bg = origCreateBindGroup.call(this, desc);
     try {
+      const first = viewTex.get(desc?.entries?.[0]?.resource);
+      if (first) FX.texOf.set(bg, first);
       const tag = desc?.layout && SSR.layoutTags.get(desc.layout);
       if (tag) {
         for (const e of desc.entries) {
@@ -1544,20 +4867,17 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     return bg;
   };
 
-  // Frame counter so ssrStatus can show how fresh each captured part is.
+  // Browser frames: housekeeping, and how fresh each captured part is
   if (typeof requestAnimationFrame === 'function') {
     const tick = () => {
       SSR.frame++;
+      if (SSR.frame - SSR.gameFrame > 30) { try { gameFrame(); SSR.gameFrame = SSR.frame - 30; } catch { /* ignore */ } }   // the final picture isn't being followed
       if (SSR.grave.length) {             // destroy retired history textures once nothing can still use them
         SSR.grave = SSR.grave.filter((g) => {
           if (SSR.frame - g.frame < 10) return true;
           try { g.tex.destroy(); } catch { /* ignore */ }
           return false;
         });
-      }
-      if (SSR.hist) {                     // swap history: last frame's output becomes this frame's input
-        SSR.parity = 1 - SSR.parity;
-        try { ssrClearHist(1 - SSR.parity); } catch { /* ignore */ }
       }
       requestAnimationFrame(tick);
     };
@@ -1566,12 +4886,16 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
 
   // ---- track render-pass sizes so history matches the car pass's resolution ----
   const viewSize = new WeakMap();   // GPUTextureView -> [w, h]
-  const passSize = new WeakMap();   // GPURenderPassEncoder -> [w, h]
+  const viewTex = new WeakMap();    // GPUTextureView -> its texture
+  const viewMs = new WeakMap();     // GPUTextureView -> samples per pixel
+  const passInfo = new WeakMap();   // GPURenderPassEncoder -> { w, h, seen: car size noted, main: the main view }
   const origCreateView = GPUTexture.prototype.createView;
   GPUTexture.prototype.createView = function (d) {
     const v = origCreateView.call(this, d);
     try {
       const lvl = d?.baseMipLevel ?? 0;
+      viewMs.set(v, this.sampleCount);
+      if (this.sampleCount === 1 && (this.usage & GPUTextureUsage.RENDER_ATTACHMENT) === 0) viewTex.set(v, this);
       viewSize.set(v, [Math.max(1, this.width >> lvl), Math.max(1, this.height >> lvl)]);
     } catch { /* ignore */ }
     return v;
@@ -1582,38 +4906,186 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     try {
       const v = desc?.colorAttachments?.[0]?.view;
       const sz = v && (viewSize.get(v) ?? (typeof v.width === 'number' ? [v.width, v.height] : null));
-      if (sz) passSize.set(pass, sz);
+      if (sz) passInfo.set(pass, { w: sz[0], h: sz[1], seen: false, main: false });
+      if (SM.dev && smUsed() && sz && SSR.hist && sz[0] === SSR.hist.w && sz[1] === SSR.hist.h) smWatch(pass, this);
     } catch { /* ignore */ }
     return pass;
   };
 
-  // ---- hook: bind group 3 whenever a car pipeline is set ----------------------
-  for (const Enc of [globalThis.GPURenderPassEncoder, globalThis.GPURenderBundleEncoder]) {
-    if (!Enc) continue;
-    const origSetPipeline = Enc.prototype.setPipeline;
-    Enc.prototype.setPipeline = function (pipe) {
+  // ---- hook: note the car's draw calls in the main view -------------------------
+  function smWatch(pass, enc) {
+    SM.pass = pass;
+    SM.enc = enc;
+    SM.cur = SM.bg = SM.ib = FX.cur = FX.note = FX.bg1 = null;
+    SM.draws = [];
+    FX.draws = [];
+    FX.volNow = false;
+    VOL.cards = [];
+  }
+  if (globalThis.GPURenderPassEncoder) {
+    const P = GPURenderPassEncoder.prototype;
+    const { setBindGroup, setIndexBuffer, setScissorRect, draw, drawIndexed, end } = P;
+    const fxCompared = () => CMP.mode === 2 && CMP.with === 'original';
+    const fxSide = (pass, ours, one) => {                                       // split screen against the original: only our side, or only the other
+      const at = passInfo.get(pass);
+      if (!fxCompared() || !at) return one();
+      const [x, y, w, h] = at.clip ?? [0, 0, at.w, at.h];
+      const cut = Math.min(Math.max(Math.round(at.w * CMP.at), x), x + w);
+      const [from, to] = ours ? [cut, x + w] : [x, cut];
+      if (to > from) { setScissorRect.call(pass, from, y, to - from, h); one(); setScissorRect.call(pass, x, y, w, h); }
+      return undefined;
+    };
+    // Puffs of smoke we draw as a volume: true = the game's own flat cards are not needed
+    const fxPuff = (pass, ib, args) => {
+      if (!FX.volNow) return false;
+      if (fxCompared()) fxSide(pass, false, () => { if (ib) drawIndexed.apply(pass, args); else draw.apply(pass, args); });
+      return true;
+    };
+    P.setScissorRect = function (x, y, w, h) {
+      if (CMP.mode === 2) { const at = passInfo.get(this); if (at) at.clip = [x, y, w, h]; }
+      return setScissorRect.call(this, x, y, w, h);
+    };
+    // One draw, twice: your tweaks right of the line, the other side left of it
+    const splitDraw = (pass, how, one) => {
+      const { at, line } = how;
+      const [x, y, w, h] = at.clip ?? [0, 0, at.w, at.h];
+      const cut = Math.round(at.w * CMP.at);
+      const from = Math.max(x, cut + line);
+      if (x + w > from) { setScissorRect.call(pass, from, y, x + w - from, h); one(); }
+      const to = Math.min(x + w, cut - line);
+      if (to > x) {
+        setScissorRect.call(pass, x, y, to - x, h);
+        if (how.back) origSetPipeline.call(pass, how.pipe); else setBindGroup.call(pass, how.i, how.bg);
+        one();
+        if (how.back) origSetPipeline.call(pass, how.back); else setBindGroup.call(pass, how.i, how.bgBack);
+      }
+      setScissorRect.call(pass, x, y, w, h);
+    };
+    P.setBindGroup = function (i, bg, off, start, len) {
+      if (this === SM.pass && i === 0) {
+        SM.bg = bg;
+        SM.bgOff = off == null ? [] : Array.from(start === undefined ? off : off.subarray(start, start + len));   // the game reuses this array
+      } else if (this === SM.pass && i === 1) {
+        FX.bg1 = { bg, off: off == null ? [] : Array.from(start === undefined ? off : off.subarray(start, start + len)) };
+      }
+      if (start !== undefined) return setBindGroup.call(this, i, bg, off, start, len);
+      return off == null ? setBindGroup.call(this, i, bg) : setBindGroup.call(this, i, bg, off);
+    };
+    P.setIndexBuffer = function (b, fmt, off = 0, size) {
+      if (this === SM.pass) SM.ib = { b, fmt, off, size };
+      return size === undefined ? setIndexBuffer.call(this, b, fmt, off) : setIndexBuffer.call(this, b, fmt, off, size);
+    };
+    const fxDraw = (ib, args) => {
+      if (FX.note) fxCount(FX.note, args[0]);
+      FX.volNow = false;
+      if (FX.note?.sheet && SM.bg && FX.bg1 && volOn() && VOL.neon.length < 64) {
+        if (FX.note.vol === undefined) simNeonMake(FX.gamePipe, FX.note);
+        const pipe = VOL.neonPipes.get(FX.gamePipe);
+        VOL.neonSeen++;
+        if (pipe) VOL.neon.push({ pipe, g0: { bg: SM.bg, off: SM.bgOff }, g1: FX.bg1, ib, args });
+      }
+      if (FX.note?.puff && SM.bg && FX.bg1 && volIs(args[0]) && volWanted()) {
+        if (FX.note.vol === undefined) volMake(FX.gamePipe, FX.note);
+        const pipe = VOL.pipes.get(FX.gamePipe);
+        if (pipe && VOL.cards.length < 2000) {
+          VOL.cards.push({ game: FX.gamePipe, pipe, g0: { bg: SM.bg, off: SM.bgOff }, g1: FX.bg1, ib, args });
+          FX.volNow = VOL.ready;
+          if (FX.volNow) return;
+        }
+      }
+      if (FX.cur && SM.bg && FX.bg1 && FX.draws.length < 2000) FX.draws.push({ pipe: FX.cur, g0: { bg: SM.bg, off: SM.bgOff }, g1: FX.bg1, ib, args });
+    };
+    P.drawIndexed = function (n, count = 1, first = 0, base = 0, inst = 0) {
+      if (this === SM.pass && FX.note) { fxDraw(SM.ib, [n, count, first, base, inst]); if (fxPuff(this, SM.ib, [n, count, first, base, inst])) return undefined; }
+      if (this === SM.pass && SM.cur && SM.bg && SM.ib && count === 1 && SM.draws.length < 1500) {
+        SM.draws.push({ pipe: SM.cur, bg: SM.bg, off: SM.bgOff, ib: SM.ib.b, fmt: SM.ib.fmt, io: SM.ib.off, is: SM.ib.size, n, first, base, inst });
+      }
+      if (CMP.cur && this === CMP.pass) return splitDraw(this, CMP.cur, () => drawIndexed.call(this, n, count, first, base, inst));
+      return drawIndexed.call(this, n, count, first, base, inst);
+    };
+    P.draw = function (n, count = 1, first = 0, inst = 0) {
+      if (this === SM.pass && FX.note) { fxDraw(null, [n, count, first, inst]); if (fxPuff(this, null, [n, count, first, inst])) return undefined; }
+      if (this === SM.pass && SM.cur && SM.bg && count === 1 && SM.draws.length < 1500) SM.draws.push({ pipe: SM.cur, bg: SM.bg, off: SM.bgOff, ib: null, n, first, inst });
+      if (CMP.cur && this === CMP.pass) return splitDraw(this, CMP.cur, () => draw.call(this, n, count, first, inst));
+      return draw.call(this, n, count, first, inst);
+    };
+    P.end = function () {
+      if (this === CMP.pass) CMP.cur = CMP.pass = null;
+      const r = end.call(this);
+      if (this === SM.pass) {
+        SM.pass = null;
+        try { smFlush(SM.enc); } catch (err) { smFail(err?.message ?? err); }
+        try { fxFlush(SM.enc); } catch (err) { fxFail(err?.message ?? err); }
+        try { volFlush(SM.enc); } catch (err) { volFail(err?.message ?? err); }
+      }
+      return r;
+    };
+  }
+
+  // ---- hook: our bind groups, whenever one of the patched pipelines is set --------
+  const origSetPipeline = globalThis.GPURenderPassEncoder?.prototype.setPipeline;
+  if (origSetPipeline) {
+    GPURenderPassEncoder.prototype.setPipeline = function (pipe) {
+      const rec = CMP.recs.get(pipe);
+      if (this === CMP.pass) CMP.cur = null;
+      if (this === SM.pass) {
+        SM.cur = null;
+        FX.gamePipe = pipe;
+        const info = FX.note = FX.info.get(pipe) ?? null;
+        FX.cur = info?.smoke ? FX.pipes.get(pipe) ?? null : null;
+        if (info?.smoke && !info.state) fxMake(pipe, info);
+      }
+      if (rec?.orig && CMP.whole('original')) return origSetPipeline.call(this, rec.orig);     // everything off
       origSetPipeline.call(this, pipe);
+      if (this === SM.pass) SM.cur = SM.pipes.get(pipe)?.pipe ?? null;
+      if (!rec) return;
+      const at = passInfo.get(this);
+      const set = CMP.side(1) ? 1 : 0;
+      let slot = 0;
+      let group = null;                                    // (which settings) -> our bind group
+      if (SM.compPipes.has(pipe)) {
+        slot = 2;
+        group = (n) => SM.readBg[n];
+        SM.log.pictures++;
+        if (SM.fresh && SM.trust) SM.log.missed++;         // a picture without a new map: the last one is used
+        SM.fresh = true;
+        VOL.empty = VOL.fresh = true;
+        VOL.lastFlushes = Math.max(VOL.flushes, 1); VOL.flushes = 0;
+        VOL.wasPuffed = VOL.puffed; VOL.puffed = VOL.stepped = false; VOL.neon = []; VOL.neonAge++;
+        FX.fresh = FX.empty = true;            // the smoke picture may span several passes; it starts clean at the first one that has some
+        SSR.fresh = true;
+      }
       const kind = SSR.carPipes.get(pipe);
       if (kind) {
-        let useHist = false;
         try {
-          const sz = passSize.get(this);
-          if (sz) {
-            ssrNoteSize(sz[0], sz[1]);
-            useHist = !SSR.histOff && !!SSR.hist && sz[0] === SSR.hist.w && sz[1] === SSR.hist.h;
+          if (at && !at.seen) {                            // first car in this pass
+            at.seen = true;
+            ssrNoteSize(at.w, at.h);
+            at.main = !!SSR.hist && at.w === SSR.hist.w && at.h === SSR.hist.h;
+            if (at.main && SSR.fresh) { SSR.fresh = false; gameFrame(); }
           }
-        } catch (err) { console.error('[u2fx] history setup failed', err); }
-        try { this.setBindGroup(3, ssrBindGroup(pipe, kind, useHist)); }
-        catch (err) { console.error('[u2fx] setBindGroup(3) failed', err); }
+        } catch (err) { console.error('[u2fx] frame setup failed', err); }
+        if (kind !== 'plain') { slot = 3; group = (n) => ssrBindGroup(pipe, kind, !SSR.histOff && !!at?.main, n); }
       }
+      try {
+        if (group) this.setBindGroup(slot, group(set));
+        const how = cmpOther(rec, pipe, at, slot, group);
+        if (how) { CMP.cur = how; CMP.pass = this; }
+      } catch (err) { console.error('[u2fx] setBindGroup failed', err); }
     };
   }
 
   // Live tuning
   function ssrPush() {
+    smPush();
     if (SSR.dev) {
-      SSR.dev.queue.writeBuffer(SSR.params, 0, ssrParamData(TUNE.ssr));
-      SSR.dev.queue.writeBuffer(SSR.paramsOff, 0, ssrParamData({ ...TUNE.ssr, enabled: -1 }));
+      CMP.sets().forEach((t, i) => {
+        if (!t) return;
+        const v = ssrParamData(t);
+        SSR.dev.queue.writeBuffer(SSR.params[i], 0, v);
+        v[0] = -1;                    // the stand-in for places without screen-space reflections
+        SSR.dev.queue.writeBuffer(SSR.paramsOff[i], 0, v);
+      });
     }
   }
   function ssrSave() {
@@ -1622,7 +5094,7 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     try { localStorage.setItem(SSR_SAVE_KEY, JSON.stringify(diff)); } catch { /* ignore */ }
   }
   // ---- per-car lamp profiles: lamp/bulb/groove/lens settings follow the car you drive ----
-  const LAMP_KEY = /^(lamp|tailLevel|brakeLevel|bulb(?!Scope)|groove|lens)/;
+  const LAMP_KEY = /^(lamp(?!Hold|Fade|Reach|Shadows|Light|Tint)|tailLevel|brakeLevel|bulb(?!Scope)|groove|lens)/;
   const PROFILE_KEY = 'u2fx.lampProfiles';
   let profiles = {};
   try { profiles = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'); } catch { profiles = {}; }
@@ -1643,7 +5115,8 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     car.name = name || model;
     const pr = profiles[model];
     if (pr) {
-      Object.assign(TUNE.ssr, ssrClean(pr));
+      const own = ssrClean(pr);
+      for (const k of lampKeys()) if (k in own) TUNE.ssr[k] = own[k];
       car.isNew = false;
       console.log(`[u2fx] lamp profile loaded for ${car.name}`);
     } else {
@@ -1683,8 +5156,11 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       version: GM_VERSION,
       ssr: { ...TUNE.ssr },
       defaults: SSR_DEFAULTS,
+      compare: { mode: CMP.mode, with: CMP.with, at: CMP.at, preparing: CMP.waiting, failed: CMP.failed, preset: CMP.savedAt ?? !!CMP.preset,
+        changed: CMP.preset ? ((p) => Object.keys(SSR_DEFAULTS).filter((k) => p[k] !== TUNE.ssr[k]).length)(CMP.live()) : 0 },
       patches: PATCHES.map((p) => ({ id: p.id, desc: p.desc, on: !fx.disabled.has(p.id) })),
       live: !!ssrCurrentRes(),
+      cube: CUBE.err !== null ? { err: CUBE.err, n: CUBE.n } : null,
       car: car.model ? { model: car.model, name: car.name, isNew: car.isNew, profiles: Object.keys(profiles).length } : null,
     });
     switch (m.__u2fx) {
@@ -1692,20 +5168,41 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       case 'car': if (carChanged(m.model, typeof m.name === 'string' ? m.name : null) && ev.source) state(); break;
       case 'set': fx.ssrSet(m.values, true); break;
       case 'wash': fx.wash(); break;
+      case 'compare': cmpSet(m); state(); break;
+      case 'presetSave': cmpSave(); state(); break;
+      case 'presetLoad': cmpLoad(); state(); break;
       case 'reset': fx.ssrReset(); state(); break;
       case 'export': fx.ssrExport(); break;
+      case 'lightlog': {
+        try { ev.source?.postMessage({ __u2fx: 'logText', text: lightLog() }, '*'); } catch { /* ignore */ }
+        break;
+      }
+      case 'report': {
+        if (CUBE.shot) break;      // one at a time (the tuner may reach this page twice)
+        const say = (text) => { try { ev.source?.postMessage({ __u2fx: 'reportText', text }, '*'); } catch { /* ignore */ } };
+        say('Capturing...');
+        saveReport((k) => say(`Capturing ${Math.round(k * 100)}%`)).then(say, (e) => say(`Report failed: ${e}`));
+        break;
+      }
       case 'toggle': if (PATCHES.some((p) => p.id === m.id)) fx.toggle(m.id); state(); break;
       case 'reload': location.reload(); break;
       default: break;
     }
   });
+  // For reports: the measured matrix, how well it fits and some of the samples behind it
+  fx.version = GM_VERSION;
+  fx.cubeShot = cubeShot;
+  fx.saveReport = saveReport;
+  fx.compare = cmpSet;             // __u2fx.compare({ mode: 0 | 1 | 2, with: 'original' | 'preset', at: 0.5 })
+  fx.presetSave = cmpSave;
+  fx.presetLoad = cmpLoad;
+  fx.lightLog = lightLog;
+  fx.cubeInfo = () => {
+    const k = Math.max(1, Math.ceil(CUBE.pool.length / 200));
+    return { err: CUBE.err, n: CUBE.n, samples: CUBE.pool.filter((_, i) => i % k === 0).map((s) => s.map((v) => +v.toFixed(4)).join(' ')) };
+  };
   fx.wash = () => { dirtStart = performance.now(); ssrPush(); console.log('[u2fx] car washed'); };
-  setInterval(() => {   // keep the dirt level ticking up
-    if (SSR.dev && TUNE.ssr.dirtBuild > 0) {
-      SSR.dev.queue.writeBuffer(SSR.params, 0, ssrParamData(TUNE.ssr));
-      SSR.dev.queue.writeBuffer(SSR.paramsOff, 0, ssrParamData({ ...TUNE.ssr, enabled: -1 }));
-    }
-  }, 5000);
+  setInterval(() => { if (TUNE.ssr.dirtBuild > 0) ssrPush(); }, 5000);   // keep the dirt level ticking up
   fx.ssrStatus = () => {
     console.table({ ...SSR.log, haveAllInputs: !!ssrCurrentRes(), resourceVersion: SSR.ver, history: SSR.hist ? `${SSR.hist.w}x${SSR.hist.h}` : 'not created', historyOff: SSR.histOff, gpuErrors: SSR.fault, passSizes: [...SSR.sizes.keys()].join(' ') });
     const P = SSR.parts;
@@ -1718,7 +5215,9 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
   // ---- hook: shader modules -------------------------------------------------
   const origCreateShaderModule = GPUDevice.prototype.createShaderModule;
   const carLabel = (label, code) =>
-    (typeof label === 'string' && /^ps_\d+_vis(_centroid)?$/.test(label) && code.includes('ibl_coat')) ? 'ps_274_vis' : label;
+    (typeof label === 'string' && /^ps_\d+_vis(_centroid)?$/.test(label) && code.includes('ibl_coat')) ? 'ps_274_vis'
+      : (typeof label === 'string' && /^vis composite (mw )?[14]x$/.test(label)) ? 'vis composite'
+        : label;
   GPUDevice.prototype.createShaderModule = function (desc) {
     let newDesc = desc;
     let tag = null;
@@ -1728,7 +5227,7 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
       // The car shader's number and MSAA "_centroid" suffix can change between game builds.
       const label = carLabel(rawLabel, code);
       const hash = fnv1a(code);
-      if (!fx.shaders.has(hash)) fx.shaders.set(hash, { code, label, count: 0, tags: tagShader(code) });
+      if (!fx.shaders.has(hash)) fx.shaders.set(hash, { code, label, count: 0 });
       fx.shaders.get(hash).count++;
 
       if (fx.overrides[hash]) {
@@ -1749,15 +5248,22 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     }
 
     const mod = origCreateShaderModule.call(this, newDesc);
+    const kind = carLabel(desc?.label, desc?.code ?? '');
+    if (newDesc !== desc) CMP.code.set(mod, { label: String(desc.label ?? ''), code: desc.code });
+    if (/^vs_\d+/.test(desc?.label ?? '')) SM.vsCode.set(mod, desc.code);
+    if (/^(ps_|ff)/.test(desc?.label ?? '')) FX.code.set(mod, desc.code);
+    if (/^(ps_|ff|vs_|tvert)/.test(desc?.label ?? '')) SM.names.set(mod, `${desc.label} ${fnv1a(desc.code)}`);
+    if (newDesc !== desc && newDesc.code.includes('var<storage, read> U2S: U2fxTiles') && kind === 'vis composite') SM.comp.add(mod);
     // Remember which modules the car-SSR plumbing must follow.
     try {
       const binds = ssrScanModule(desc?.code ?? '', desc?.label);
-      if (binds.length && carLabel(desc?.label, desc?.code ?? '') !== 'ps_274_vis') {
+      if (binds.length && kind !== 'ps_274_vis') {
         SSR.modInfo.set(mod, { label: desc?.label ?? '?', binds });
         SSR.declared[desc?.label ?? '?'] = [...new Set(binds.map((x) => x.kind))].join(',');
       }
     } catch { /* ignore */ }
-    if (carLabel(desc?.label, desc?.code ?? '') === 'ps_274_vis' && newDesc !== desc && newDesc.code.includes('@group(3) @binding(0) var<uniform> U2V')) SSR.carModules.add(mod);
+    if (kind === 'ps_274_vis' && newDesc !== desc && newDesc.code.includes('@group(3) @binding(0) var<uniform> U2V')) SSR.carModules.add(mod);
+    else if (kind === 'ps_274_vis') SSR.plainModules.add(mod);
     if (tag) {
       console.log(`[u2fx] patched ${tag}`);
       // If our edit broke compilation, say so loudly; the game will likely lose that material.
@@ -1768,17 +5274,5 @@ fn u2fx_ssr_core(rel: vec3f, rdir: vec3f, in_garage: bool, cube: vec3f) -> vec4f
     return mod;
   };
 
-  // ---- hook: textures (spot cube / env maps) ---------------------------------
-  const origCreateTexture = GPUDevice.prototype.createTexture;
-  GPUDevice.prototype.createTexture = function (desc) {
-    const tex = origCreateTexture.call(this, desc);
-    try {
-      const s = desc.size;
-      const [w, h, layers] = Array.isArray(s) ? [s[0], s[1] ?? 1, s[2] ?? 1] : [s.width, s.height ?? 1, s.depthOrArrayLayers ?? 1];
-      if (layers === 6) fx.envTextures.push({ w, h, format: desc.format, mips: desc.mipLevelCount ?? 1, label: desc.label ?? null });
-    } catch { /* ignore */ }
-    return tex;
-  };
-
-  console.log('[u2fx] v0.26 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.62 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
 })();
