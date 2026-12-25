@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.62
+// @version      0.64
 // @description  Label-matched WGSL patches for car paint, glass, rain-on-glass, wet roads and car shadows.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
@@ -46,163 +46,148 @@
     // --- Screen-space reflections on cars (car-ssr patch) ---
     // These are LIVE: change with __u2fx.ssrSet({ strength: 0.5 }) - no reload needed.
     ssr: {
-      enabled: 1,
-      strength: 2.75,
-      gain: 0.8,
-      startOffset: 0.07,
-      maxDist: 80,
-      steps: 48,
-      thickness: 1.25,
-      maxCamDist: 105,
-      lod: 0.85,
-      cap: 7,
-      cubeGain: 0.66,
-      jitter: 0,
-      stockRefl: 0,
-      reflGain: 3.95,
-      scatter: 0.2,
-      scatterLod: 3.3,
-      scatterThresh: 0.55,
-      cubeScatter: 0,
-      wave: 0.019,
-      waveFreq: 1.95,
-      peel: 0.0025,
-      peelFreq: 107,
-      peelBlur: 0,
-      peelFade: 4,
-      shineWarp: 1.2,
-      lampFx: 2,
-      tailLevel: 0.15,
-      brakeLevel: 0.65,
-      lampDepth: 0.044,
-      lampCell: 0.15,
-      lampStructure: 1,
-      lampAim: 4.3,
-      lampHeat: 1.5,
-      lampMode: 1,
-      bulbCount: 2,
-      bulbScope: 0,
-      bulbGlow: 1.65,
-      grooves: 1,
-      groovePeriod: 0.0065,
-      grooveStrength: 1.35,
-      grooveProfile: 1,
-      lensRefl: 1.45,
-      lensF0: 0.08,
-      lensHL: 0.9,
-      lensBlur: 0.55,
-      bulb0y: 0.61,
-      bulb0z: 0.545,
-      bulb0r: 0.039,
-      bulb0i: 1.7,
-      bulb1y: 0.49,
-      bulb1z: 0.545,
-      bulb1r: 0.036,
-      bulb1i: 2,
-      bulb2y: 0.54,
-      bulb2z: 0.6,
-      bulb2r: 0.035,
-      bulb2i: 1,
-      bulb3y: 0.48,
-      bulb3z: 0.6,
-      bulb3r: 0.035,
-      bulb3i: 1,
-      bulb4y: 0.42,
-      bulb4z: 0.6,
-      bulb4r: 0.035,
-      bulb4i: 1,
-      bulb5y: 0.36,
-      bulb5z: 0.6,
-      bulb5r: 0.035,
-      bulb5i: 1,
-      bulb6y: 0.3,
-      bulb6z: 0.6,
-      bulb6r: 0.035,
-      bulb6i: 1,
-      bulb7y: 0.24,
-      bulb7z: 0.6,
-      bulb7r: 0.035,
-      bulb7i: 1,
-      bulb8y: 0.18,
-      bulb8z: 0.6,
-      bulb8r: 0.035,
-      bulb8i: 1,
-      bulb9y: 0.12,
-      bulb9z: 0.6,
-      bulb9r: 0.035,
-      bulb9i: 1,
-      sceneLight: 1,
-      sceneRef: 0.48,
-      sceneRoad: 0.8,
-      sceneEase: 0.4,
-      roadEase: 0.25,
-      sceneMin: 0,
-      lampLight: 0.95,
-      lampTint: 1,
-      otherCars: 1,
-      otherEase: 0.9,
-      lampShadows: 0.83,
-      headShadows: 0.84,
-      lampHold: 3,
-      lampReach: 2.4,
-      smokeHide: 1,
-      smokeThick: 0.7,
-      smokeWisps: 1,
-      smokeGray: 0.45,
-      rainMist: 0.55,
-      sprayFade: 0.65,
-      sprayWhite: 0.9,
-      smokeFade: 4.1,
-      smokeSpread: 1.05,
-      smokeRise: 0.4,
-      smokePush: 1.25,
-      smokeLight: 1.15,
-      lampFade: 1.5,
-      shadowFill: 0.05,
-      glowLight: 4.6,
-      selfShade: 0.91,
-      glowWorld: 1.7,
-      parallax: 1,
-      proxyRadius: 14.5,
-      groundDrop: 2,
-      proxyCenter: 0,
-      history: 1,
-      histMemory: 1.1,
-      histBlend: 0.3,
-      histTol: 0.055,
-      under: 0.85,
-      underDepth: 0.18,
-      underLod: 1.5,
-      dirt: 1,
-      dirtBuild: 48,
-      dirtHeight: 0.21,
-      dirtScale: 10,
-      dirtRear: 2.15,
-      dropGain: 0.9,
-      dropsMode: 1,
-      dropsSize: 0.65,
-      dropsDensity: 2,
-      dropsLens: 0.75,
-      dropsRefl: 0.4,
-      dropsRun: 2,
-      dropsRunSpeed: 1.55,
-      dropsWind: 1,
-      dropsFar: 0,
-      dropsDist: 3.8,
-      dropsDry: 0,
-      dropsGlass: 1,
-      flakeGain: 2.15,
-      flakeDist: 5,
-      bounce: 1.3,
-      bounceSoft: 0.3,
-      bounceWide: 0.55,
-      neonBounce: 0.35,
-      horizon: 0.22,
-      highlights: 2.5,
-      hlShine: 750,
-      hlLamps: 1,
-      hlBeams: 1,
-      debug: 0,
+      enabled: 1,        // 0/1
+      strength: 2.75,     // SSR confidence boost; 1 = normal, ~2 fills in faded hits; above ~2 changes nothing (full replace)
+      gain: 0.8,         // brightness of SSR colour vs cubemap - tune if SSR looks too hot/dim
+      startOffset: 0.07, // m; ray starts this far off the paint (avoids self-hits)
+      maxDist: 80,     // m; longest reflection ray
+      steps: 48,         // ray steps (max 48); more = fewer misses, more GPU
+      thickness: 1.25,   // m; how "thick" scene depth is assumed (higher = fewer gaps, more smearing)
+      maxCamDist: 105,  // m; cars further than this from the camera skip SSR
+      lod: 0.85,          // HDR pyramid mip to sample; higher = blurrier reflection
+      cap: 7,          // clamp on reflected HDR brightness (stops fireflies)
+      cubeGain: 0.66,    // stock 1.0  port's clearcoat cubemap lobe (outside garage); works with enabled: 0
+      jitter: 0,       // per-pixel ray start noise (0..1); 0 = clean but can band, 1 = grainy
+      stockRefl: 0,    // stock 1.0  ORIGINAL 2004 cubemap reflection baked into the paint - the dominant one
+      reflGain: 3.95,     // stock 1.0  brightness of the whole car reflection (SSR + cubemap)
+      // Scatter: bright lights in the reflection get a soft halo (clearcoat glow)
+      scatter: 0.2,      // halo strength on SSR reflections (0 = off)
+      scatterLod: 3.3,   // how much blurrier the halo is than the reflection (mip levels)
+      scatterThresh: 0.55,// brightness a light needs before it scatters
+      cubeScatter: 0,  // halo strength on cubemap reflections (0 = off)
+      // Body-locked reflection warp (moves with the car)
+      wave: 0.019,        // panel waviness strength (0 = off); ~0.01 subtle, 0.05 wobbly
+      waveFreq: 1.95,     // waves per metre
+      peel: 0.0025,       // orange-peel strength (0 = off)
+      peelFreq: 107,    // bumps per metre; when too fine to see, it turns into blur instead
+      peelBlur: 0,       // how much unresolved orange peel blurs reflections (mip levels per unit peel)
+      peelFade: 4,     // how far peel stays visible before fading to blur (higher = farther, may shimmer)
+      shineWarp: 1.2,    // ripple Custom Shine glow brightness with the wave/peel noise (0 = smooth)
+      // Taillights with depth
+      lampFx: 2,         // overall strength of the reshaped taillight glow (0 = stock lamps)
+      tailLevel: 0.15,   // running/parking light brightness (stock 1)
+      brakeLevel: 0.65,   // brake light brightness (stock 1)
+      lampDepth: 0.044,  // m; how far the emitters sit behind the lens
+      lampCell: 0.15,   // m; emitter spacing (small = LED grid, ~0.08 = bulb hotspots)
+      lampStructure: 1,// how visible the individual emitters are (0 = even glow)
+      lampAim: 4.3,      // how tightly the glow is aimed straight back (higher = dimmer at an angle)
+      lampHeat: 1.5,     // how much on-axis cores shift toward orange-white
+      // Incandescent bulbs (lampMode 1). Positions are car-local metres on ONE side; mirrored to the other.
+      // Use debug: 12 to see each bulb's outline (coloured by number) over the lights while placing them.
+      lampMode: 1,       // 0 = emitter grid, 1 = placed bulbs
+      bulbCount: 2,      // bulbs per side (1-10)
+      bulbScope: 0,      // 0 = bulbs on your car only (other cars use the grid), 1 = all cars
+      bulbGlow: 1.65,     // size of the soft glow around each filament
+      grooves: 1,        // grooved lens over the bulbs: 0 off, 1 vertical (shimmer moving left/right), 2 horizontal
+      groovePeriod: 0.0065, // m; groove width
+      grooveStrength: 1.35, // how far each groove bends the view (bulb stretch)
+      grooveProfile: 1,  // 0 cylindrical flutes (smooth waves), 1 prism facets (stepped copies)
+      // Lamp lens reflections (all lamps)
+      lensRefl: 1.45,     // strength of real reflections on lamp lenses (0 = port's stock sheen only)
+      lensF0: 0.08,      // face-on reflectivity of the plastic (grazing angles go to 1)
+      lensHL: 0.9,       // streetlamp / headlight highlights on lenses
+      lensBlur: 0.55,     // reflection blur on lenses (mip)
+      bulb0y: 0.61, bulb0z: 0.545, bulb0r: 0.039, bulb0i: 1.7,
+      bulb1y: 0.49, bulb1z: 0.545, bulb1r: 0.036, bulb1i: 2,
+      bulb2y: 0.54, bulb2z: 0.6, bulb2r: 0.035, bulb2i: 1,
+      bulb3y: 0.48, bulb3z: 0.6, bulb3r: 0.035, bulb3i: 1,
+      bulb4y: 0.42, bulb4z: 0.6, bulb4r: 0.035, bulb4i: 1,
+      bulb5y: 0.36, bulb5z: 0.6, bulb5r: 0.035, bulb5i: 1,
+      bulb6y: 0.3, bulb6z: 0.6, bulb6r: 0.035, bulb6i: 1,
+      bulb7y: 0.24, bulb7z: 0.6, bulb7r: 0.035, bulb7i: 1,
+      bulb8y: 0.18, bulb8z: 0.6, bulb8r: 0.035, bulb8i: 1,
+      bulb9y: 0.12, bulb9z: 0.6, bulb9r: 0.035, bulb9i: 1,
+      // Paint light from the surroundings (the game lights cars almost the same everywhere)
+      sceneLight: 1,     // 0 = the game's own paint brightness, 1 = follows how bright the surroundings are
+      sceneRef: 0.48,     // surroundings this bright leave the paint as the game lights it; darker ones dim it
+      sceneRoad: 0.8,   // how much of that comes from the road under the car (its material changes, so it's a rough guide)
+      sceneEase: 0.4,    // seconds the paint takes to follow a change in the surroundings
+      roadEase: 0.25,       // same for the road (four times slower when it gets brighter)
+      sceneMin: 0,    // never dimmer than this share of the game's own brightness
+      lampLight: 0.95,    // streetlamps and other cars' headlights falling on the paint
+      lampTint: 1,       // how much blue, green, red, purple and yellow lamps colour the paint (0 = barely)
+      otherCars: 1,      // 1 = cars around you get their own brightness and tint, 0 = they share yours
+      otherEase: 0.9,    // seconds their light takes to follow a change
+      // Car shadows
+      lampShadows: 0.83, // how dark cars' shadows from streetlamps get
+      headShadows: 0.84, // same for shadows from headlights
+      lampHold: 3,       // seconds a lamp keeps casting shadows after the game drops it (5 x longer while it's close by and only out of view)
+      lampReach: 2.4,    // how far away a lamp still casts a shadow, 1 = as before v0.54
+      smokeHide: 1,      // smoke hides ambient occlusion and shadows of what's behind it; 0 = as the game does it
+      smokeThick: 0.7,     // tire smoke as soft 3D clouds with light and car shadows inside: how thick; 0 = the game's flat cards
+      smokeWisps: 1,  // how ragged and wispy the clouds are; 0 = smooth
+      smokeGray: 0.45,   // how gray the tire smoke is: 0 = as bright as before, 1 = dark gray
+      rainMist: 0.55,       // spray that cars throw up on a wet road, more the faster they go; 0 = none
+      sprayFade: 0.65,    // s; how long that spray hangs in the air
+      sprayWhite: 0.9,     // how bright and white spray is where it's thick; thin spray stays a darker gray
+      smokeFade: 4.1,      // s; how long smoke hangs in the air after the game has dropped it
+      smokeSpread: 1.05,    // how fast it widens and thins
+      smokeRise: 0.4,      // how fast it rises
+      smokePush: 1.25,      // how much moving cars drag it along
+      smokeLight: 1.15,     // neon, tail lights, headlights and lamps light up the smoke near them; 0 = off
+      lampFade: 1.5,     // seconds those shadows then take to fade out
+      shadowFill: 0.05,  // light that comes from everywhere and softens those shadows
+      glowLight: 4.6,      // light on your car's paint from glowing signs, windows and lamps around it
+      selfShade: 0.91,    // how strongly cars shade themselves, e.g. under a spoiler
+      glowWorld: 1.7,    // the port's own glow of nearby bright things onto the scene, times this
+      // Position-aware cubemap
+      parallax: 1,     // 0 = infinitely distant cubemap (stock), 1 = fully corrected
+      proxyRadius: 14.5,   // m; rough distance to the surroundings (buildings, walls)
+      groundDrop: 2,  // m; road height below the car's centre, for this effect only
+      proxyCenter: 0,    // 0 = cubemap captured at your car, 1 = at the camera
+      // Reflection history (temporal)
+      history: 1,        // 0/1
+      histMemory: 1.1,  // seconds a reflection lingers after SSR loses it (standing still; up to 6x shorter in motion)
+      histBlend: 0.3,    // how much each new frame counts (lower = smoother but more lag)
+      histTol: 0.055,     // m; how close a body point must be to count as "the same spot" last frame
+      // Tinted base-coat layer under the clearcoat
+      under: 0.85,        // strength (0 = off)
+      underDepth: 0.18,  // m; how deep the base-coat mirror sits below the paint (exaggerated; 0 = lines up with the clearcoat)
+      underLod: 1.5,     // blurriness (mip level)
+      // Dust & grime
+      dirt: 1,         // full dirt amount (0 = off, 1 = filthy)
+      dirtBuild: 48,     // minutes to build up to full; 0 = instantly. __u2fx.wash() resets
+      dirtHeight: 0.21,  // m in car-local Z where dirt fades out; tune with debug: 4
+      dirtScale: 10,    // splotch size (higher = smaller splotches)
+      dirtRear: 2.15,     // extra dirt toward the back
+      // Rain on the car
+      dropGain: 0.9,       // wet film shine: the port's overall extra reflection in rain (stock 1). Not the droplets.
+      dropsMode: 1,      // 1 = individual animated droplets, 0 = the port's own beads
+      dropsSize: 0.65,      // droplet size multiplier
+      dropsDensity: 2,   // how many droplets
+      dropsLens: 0.75,      // dark rim / bright crescent strength (the "round lens" look)
+      dropsRefl: 0.4,      // reflections and light sparkle on the droplets
+      dropsRun: 2,       // how many running drops (down the sides and glass, rearward at speed)
+      dropsRunSpeed: 1.55,  // speed of the running drops
+      dropsWind: 1,      // how strongly driving speed bends running drops toward the tail (0 = always straight down)
+      dropsFar: 0,     // how much droplets may grow with camera distance to stay visible (0 = true size)
+      dropsDist: 3.8,    // how strongly droplets smaller than a pixel still show (1 = physically right, higher = visible farther)
+      dropsDry: 0,       // 0..1 droplets even without rain (parked in the dry, garage)
+      dropsGlass: 1,     // droplet strength on the outside of the windows
+      flakeGain: 2.15,   // metallic flake sparkle (port's own; reflGain made them very bright). 0 = off
+      flakeDist: 5,    // stretches the port's flake fade (stock: gone by 7.2 m); higher = sparkle farther
+      // Ground bounce + horizon occlusion
+      bounce: 1.3,       // fill light from the ground below (underglow, lit asphalt); 0 = off
+      bounceSoft: 0.3,     // how blurry the road's light is
+      bounceWide: 0.55,     // how far from the car the road still counts, 1 = up to about 1.3 m
+      neonBounce: 0.35,     // light of the neon under a car, thrown back up by the road; 0 = off
+      horizon: 0.22,     // how much downward reflections are replaced by the ground (0 = stock sky-ish)
+      // Highlights from real lights
+      highlights: 2.5,   // strength (0 = off)
+      hlShine: 750,      // sharpness on full-gloss paint (higher = tighter pinpoint)
+      hlLamps: 1,        // streetlamps on/off
+      hlBeams: 1,        // other cars' headlight beams on/off
+      debug: 0,          // 0 off | 1 SSR | 2 magenta | 3 depth | 4 dirt | 5 under x4 | 6 under source | 7 highlights | 8 bounce | 9 history | 10 cubemap direction check | 11 lamp structure | 12 bulb outlines | 13 droplets | 14 speed | 15 cubemap only | 16 cubemap see-through | 17 light on the paint | 18 only screen-space reflections | 19 only shadows
     },
   };
   /*TUNE_END*/
@@ -2087,9 +2072,9 @@ ${m}`,
       id: 'paint-sharp',
       label: 'ps_274_vis',
       desc: 'Sharper clearcoat cubemap reflection on car paint',
-      edits: [[
-        'let ibl_coat_raw = textureSampleLevel(tex0, smp0, r_dir, select(0.18, 0.55, in_garage)).rgb;',
-        `let ibl_coat_raw = textureSampleLevel(tex0, smp0, r_dir, select(${f(TUNE.paintReflLod)}, 0.55, in_garage)).rgb;`,
+      edits: [[ // the blur level stands in the lookup itself, or in a line of its own just before it
+        /(let (?:ibl_coat(?:_raw)?|coat_mip) = [^;\n]*?select\()0\.18(, 0\.55, in_garage\))/,
+        (_m, a, b) => `${a}${f(TUNE.paintReflLod)}${b}`,
       ]],
     },
     {
@@ -2097,8 +2082,8 @@ ${m}`,
       label: 'ps_274_vis',
       desc: 'Stronger clearcoat reflection',
       edits: [[
-        'let coat_f = (0.045 + 0.88 * f5) * gloss_a;',
-        `let coat_f = (0.045 + 0.88 * f5) * gloss_a * ${f(TUNE.clearcoatGain)};`,
+        /let coat_f = (\([^;\n]*\) \* gloss_a);/,
+        (_m, expr) => `let coat_f = ${expr} * ${f(TUNE.clearcoatGain)};`,
       ]],
     },
     {
@@ -2160,12 +2145,12 @@ ${m}`,
           (m) => m + '\n' + CAR_SSR_WGSL + carShadowWgsl('U2V'),
         ],
         [
-          /let ibl_coat_raw = textureSampleLevel\(tex0, smp0, r_dir, (select\([^;]*\))\)\.rgb;/,
-          (_m, lodExpr, _at, code) => {
+          /let (ibl_coat(?:_raw)?) = textureSampleLevel\(tex0, smp0, r_dir, ([^;\n]+)\)\.rgb;/,
+          (_m, name, lodExpr, _at, code) => {
             const call = `u2fx_refl(u2, rw, r_dir, n, lpos, lfw, in_garage, ${lodExpr})`;
             // Dry matte parts and traffic never show a reflection: the port returns before using it
             return /let is_matte_body = /.test(code) && /if \(wet <= 0\.02\) \{ return c_cap; \}/.test(code)
-              ? `var ibl_coat_raw = vec3f(0.0);\n  if (!is_matte_body || wet > 0.02) { ibl_coat_raw = ${call}; }` : `let ibl_coat_raw = ${call};`;
+              ? `var ${name} = vec3f(0.0);\n  if (!is_matte_body || wet > 0.02) { ${name} = ${call}; }` : `let ${name} = ${call};`;
           },
         ],
       ],
@@ -2352,7 +2337,7 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c, t1.rgb, i.uv2.xyz,
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.62';
+  const GM_VERSION = '0.64';
   // ---- cubemap direction check ----
   // The shader works the direction out by itself every frame. This only reads a few samples from our own buffer now and
   // then, to show in the tuner how well the game still follows the rule in u2fx_measure. Nothing here changes the picture.
@@ -5274,5 +5259,5 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     return mod;
   };
 
-  console.log('[u2fx] v0.62 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.64 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
 })();
