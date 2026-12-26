@@ -3639,12 +3639,47 @@ fn u2fx_fx_light(p: vec3f, a: f32) -> vec3f {
   // how much smoke, what colour, how far away and how big (order doesn't matter, it all adds up). Then each pixel walks
   // through the cloud those add up to, thinned by drifting noise, lit at every step and shaded by the cars.
   const VOL_TARGETS = [['rgba16float', 'add'], ['rgba16float', 'add']];
+  // How much of a place the simulated air has (0..1); q = metres from the corner of the box. The road is close to the bottom of the
+  // box, so there it reaches a bit lower
+  const IN_BOX = /* wgsl */ `
+fn u2fx_boxed(q: vec3f) -> f32 {
+  let e = min(q + vec3f(0.0, 0.0, 1.5), BOX - q);
+  return 1.0 - smoothstep(-0.5, 2.0, 1.5 - min(e.x, min(e.y, e.z)));
+}
+`;
+  // The same vertices as the game's, but a puff that's all in the simulated air is not drawn at all: near the camera hundreds of
+  // big cards would be worked out for nothing. Null = leave the game's shader as it is
+  function volCardVs(code, entry) {
+    const v = code.match(new RegExp(`@vertex\\s+fn\\s+${entry ?? 'vs_main'}\\s*\\(([^{]*?)\\)\\s*->\\s*VOut\\s*\\{`));
+    const args = v && [...v[1].matchAll(/@builtin\((\w+)\)\s*(\w+)\s*:\s*u32/g)];
+    if (!v || !args.length || args.some((a) => a[1] !== 'vertex_index' && a[1] !== 'instance_index') || /@group\([23]\)/.test(code) || !/@builtin\(position\)\s*pos\s*:/.test(code)) return null;
+    const call = (x) => args.map((a) => (a[1] === 'vertex_index' ? x : 'u2fx_i')).join(', ');
+    return code.replace(v[0], () => `fn u2fx_card_inner(${args.map((a) => `${a[2]}: u32`).join(', ')}) -> VOut {`) + SIM_HEAD() + IN_BOX + /* wgsl */ `
+@group(2) @binding(0) var<uniform> U2N_V: array<vec4f, 200>;
+@group(2) @binding(2) var<storage, read> U2N_G: array<vec4f, 64>;
+@group(2) @binding(3) var<uniform> U2N_D: vec4u;                                // first vertex, vertices per puff (0 = draw them all)
+@vertex fn u2fx_card_vs(@builtin(vertex_index) u2fx_v: u32, @builtin(instance_index) u2fx_i: u32) -> VOut {
+  var o = u2fx_card_inner(${call('u2fx_v')});
+  let per = min(U2N_D.y, 6u);
+  if (per == 0u || U2N_G[0].w <= 0.5) { return o; }
+  let first = u2fx_v - (u2fx_v - U2N_D.x) % per;
+  var least = 1.0;
+  for (var k = 0u; k < per; k++) {
+    let c = u2fx_card_inner(${call('first + k')}).pos;
+    let v = vec3f((c.xy - U2N_V[14].xy * c.w) / vec2f(U2N_V[12].x, U2N_V[13].y), c.w);
+    least = min(least, u2fx_boxed(vec3f(dot(U2N_V[8].xyz, v), dot(U2N_V[9].xyz, v), dot(U2N_V[10].xyz, v)) + U2N_V[28].xyz - U2N_G[0].xyz));
+  }
+  if (least > 0.9) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); }
+  return o;
+}
+`;
+  }
   function volCards(code, entry, ms) {
     const text = fxShader(code, entry, ms);
     if (!text || !/\buv0:\s*vec4f/.test(code)) return null;
     const i = text.indexOf('override U2FX_LIT'), j = text.indexOf('@group(2) @binding(1) var u2fx_fx_z');
     const k = text.indexOf('  var o: U2fxOut;'), at = text.match(/u2fx_fx_lin\((\w+)\.(\w+)\.z\)/);
-    return (text.slice(0, i) + SIM_HEAD() + '@group(2) @binding(2) var<storage, read> U2F_G: array<vec4f, 64>;\nstruct U2fxOut { @location(0) c: vec4f, @location(1) d: vec4f }\n' + text.slice(j, k)).replace(/ {2}let a = saturate\(c\.a\)[^\n]*\n/, '') + /* wgsl */ `
+    return (text.slice(0, i) + SIM_HEAD() + IN_BOX + '@group(2) @binding(2) var<storage, read> U2F_G: array<vec4f, 64>;\nstruct U2fxOut { @location(0) c: vec4f, @location(1) d: vec4f }\n' + text.slice(j, k)).replace(/ {2}let a = saturate\(c\.a\)[^\n]*\n/, '') + /* wgsl */ `
   let w = u2fx_fx_lin(${at[1]}.${at[2]}.z);
   let ndc = ${at[1]}.${at[2]}.xy * 8.0 / vec2f(dim) - 1.0;
   let p = vec3f((vec2f(ndc.x, -ndc.y) - U2F_V[14].xy) / vec2f(U2F_V[12].x, U2F_V[13].y), 1.0) * w;
@@ -3653,10 +3688,9 @@ fn u2fx_fx_light(p: vec3f, a: f32) -> vec3f {
   let zs = u2fx_fx_lin(z);
   var o: U2fxOut;
   let q = vec3f(dot(U2F_V[8].xyz, p), dot(U2F_V[9].xyz, p), dot(U2F_V[10].xyz, p)) + U2F_V[28].xyz - U2F_G[0].xyz;
-  let e = min(q, BOX - q);
-  let boxed = select(0.0, 1.0 - smoothstep(-0.5, 2.0, -min(e.x, min(e.y, e.z)) + 1.5), U2F_G[0].w > 0.5);      // the simulated air has this one
+  let boxed = select(0.0, u2fx_boxed(q), U2F_G[0].w > 0.5);      // the simulated air has this one
   let a = min(saturate(c.a), 0.97) * smoothstep(0.15, 0.9, w) * (1.0 - boxed);
-  if (a < 0.002 || w - r > zs) { return o; }                                                      // nothing here, or all of it behind something
+  if (a < 0.002 || w - r > zs) { discard; }                                                       // nothing here, or all of it behind something
   let t = -log(1.0 - a);
   let far = log2(w / clamp(length(U2F_V[31].xyz - U2F_V[28].xyz), 2.0, 60.0));
   o.c = vec4f(clamp(c.rgb, vec3f(0.0), vec3f(8.0)) * t, t);
@@ -3668,7 +3702,7 @@ fn u2fx_fx_light(p: vec3f, a: f32) -> vec3f {
   // The game's puffs vanish quickly and don't move with the air, so near your car they only feed a box of air that we simulate
   // ourselves: 112 x 112 x 24 cells of 35 cm. Every picture the smoke drifts with the air in its cell, spreads, rises and
   // slowly fades; cars drag it along. All of it stays on the GPU. Puffs outside the box are drawn as before (volCards).
-  const SIM_X = 112, SIM_Z = 24, SIM_C = 0.35, SIM_PUFFS = 1024;
+  const SIM_X = 112, SIM_Z = 24, SIM_C = 0.35, SIM_PUFFS = 4096;      // held nitrous alone makes 1900 puffs
   const SIM_HEAD = () => /* wgsl */ `
 const SX = ${SIM_X};
 const SZ = ${SIM_Z};
@@ -3762,7 +3796,7 @@ ${names.map((n) => `  v.${n} = i.${n};`).join('\n')}
   }
   // State: 0 corner of the box (world), 1 = set up   1 how many cells it moved, time step   2 colour of the smoke
   // 3 road plane: up, height = dot(up, p) + w   4.. 13 cars x 2: position + known, velocity
-  // 30 how wet, spray left (s), smoke left (s), 1 = worked on the last picture   31 colour of the spray
+  // 30 how wet, spray left (s), smoke left (s), 1 = worked on the last picture   31 colour of the spray   32 brightness of coloured smoke
   const SIM_SETS = /* wgsl */ `
 @group(0) @binding(0) var<uniform> U2F_V: array<vec4f, 200>;
 @group(0) @binding(1) var<uniform> P: array<vec4f, 4>;                          // puffs, fade (s), spread, rise   push, thickness, light, time   restart, neon sheets, spray, work for the picture (x + y * 4096)   how long spray hangs (s)
@@ -3779,7 +3813,7 @@ ${names.map((n) => `  v.${n} = i.${n};`).join('\n')}
 @group(0) @binding(12) var New: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(13) var Lit: texture_storage_3d<rgba16float, write>;         // light, how open it is upwards
 @group(0) @binding(14) var Neon: texture_2d<f32>;
-@group(0) @binding(15) var MistOld: texture_3d<f32>;                            // spray per metre, in the same air
+@group(0) @binding(15) var MistOld: texture_3d<f32>;                            // spray per metre, in the same air; the rest: how much of the smoke has a colour of its own, times that colour
 @group(0) @binding(16) var MistNew: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(17) var<storage, read_write> Jobs: array<u32, 8>;            // work for the air (3), for the picture (3), 1 = there is something to see
 `;
@@ -3818,6 +3852,9 @@ const SIZE = vec3i(SX, SX, SZ);
 const SXU = u32(SX);
 const SZU = u32(SZ);
 fn cell_at(c: vec3i) -> u32 { return u32((c.z * SX + c.y) * SX + c.x); }
+// How strongly coloured something is: 0 = gray like tire smoke, 1 = a colour of its own, like nitrous
+fn tinted(c: vec3f) -> f32 { let top = max(c.r, max(c.g, c.b)); return smoothstep(0.35, 0.6, (top - min(c.r, min(c.g, c.b))) / max(top, 1e-4)); }
+fn top3(c: vec3f) -> f32 { return max(c.r, max(c.g, c.b)); }
 fn block_at(c: vec3i) -> u32 { return u32((c.z / 8) * (SX / 8) * (SX / 8) + (c.y / 8) * (SX / 8) + c.x / 8); }
 @compute @workgroup_size(1) fn begin() {
   let dt = clamp(U2F_V[7].z, 0.002, 0.05);
@@ -3854,8 +3891,17 @@ fn block_at(c: vec3i) -> u32 { return u32((c.z / 8) * (SX / 8) * (SX / 8) + (c.y
     G[5u + i * 2u] = vec4f(v, 0.0);
   }
   var sum = vec4f(0.0);
-  for (var i = 0; i < min(i32(P[0].x), ${SIM_PUFFS}); i++) { let c = textureLoad(L1, vec2i(i, 0), 0); sum += vec4f(c.rgb * c.a, c.a); }
+  var own_sum = vec2f(0.0);                                                      // coloured smoke only gives its brightness: the colour is kept in every cell
+  let all = min(i32(P[0].x), ${SIM_PUFFS});
+  let every = (all + 255) / 256;                                                 // 256 of them will do, others every time
+  for (var i = i32(P[1].w * 60.0) % max(every, 1); i < all; i += every) {
+    let c = textureLoad(L1, vec2i(i, 0), 0);
+    let k = tinted(c.rgb);
+    sum += vec4f(c.rgb, 1.0) * (c.a * (1.0 - k));
+    own_sum += vec2f(top3(c.rgb), 1.0) * (c.a * k);
+  }
   if (sum.a > 0.01) { G[2] = vec4f(mix(G[2].rgb, mix(vec3f(dot(sum.rgb / sum.a, vec3f(0.299, 0.587, 0.114))), sum.rgb / sum.a, 0.15), select(1.0 - exp(-dt / 0.3), 1.0, G[2].w < 0.5)), 1.0); }
+  if (own_sum.y > 0.01) { G[32] = vec4f(mix(G[32].x, own_sum.x / own_sum.y, select(1.0 - exp(-dt / 0.3), 1.0, G[32].w < 0.5)), 0.0, 0.0, 1.0); }
   let up = R[12324];
   let known = up.w > 0.0 && up.z > 0.5;
   G[3] = select(vec4f(0.0, 0.0, 1.0, 0.45 - mid.z), vec4f(up.xyz, up.w - dot(up.xyz, R[12323].xyz)), known && own.w > 0.0);
@@ -3881,38 +3927,55 @@ fn block_at(c: vec3i) -> u32 { return u32((c.z / 8) * (SX / 8) * (SX / 8) + (c.y
 @compute @workgroup_size(16) fn splat(@builtin(global_invocation_id) id: vec3u) {
   if (f32(id.x) >= P[0].x) { return; }
   let c = textureLoad(L0, vec2i(i32(id.x), 0), 0);
-  let a = textureLoad(L1, vec2i(i32(id.x), 0), 0).a;
+  let L = textureLoad(L1, vec2i(i32(id.x), 0), 0);
+  let a = L.a;
+  let hue = L.rgb / max(top3(L.rgb), 1e-4) * tinted(L.rgb);
   if (!(a > 0.002) || !(c.w > 0.02)) { return; }
   let r = clamp(c.w, 0.3, 2.4);
   let q = (c.xyz + (U2F_V[28].xyz - G[0].xyz)) / CELL;
   let rc = r * 1.2 / CELL;
   if (any(q < vec3f(-rc)) || any(q > vec3f(SIZE) + rc)) { return; }
   let dens = -log(1.0 - min(a, 0.95)) / (r * 1.2);
+  let most = log(dens / 0.0005) / 2.2 + 0.001;                                   // farther out than this there's too little to count
+  if (most <= 0.0) { return; }
   let lo = max(vec3i(floor(q - rc)), vec3i(0));
   let hi = min(vec3i(ceil(q + rc)), SIZE - 1);
-  for (var z = lo.z; z <= hi.z; z++) { for (var y = lo.y; y <= hi.y; y++) { for (var x = lo.x; x <= hi.x; x++) {
-    let e = (vec3f(vec3i(x, y, z)) + 0.5 - q) * CELL / r;
-    let g = dens * exp(-2.2 * dot(e, e));
-    if (g > 0.0005) { atomicAdd(&A[cell_at(vec3i(x, y, z))], u32(g * 4096.0)); }
-  } } }
+  for (var z = lo.z; z <= hi.z; z++) { for (var y = lo.y; y <= hi.y; y++) {
+    let off = (vec2f(vec2i(y, z)) + 0.5 - q.yz) * CELL / r;
+    let rest = most - dot(off, off);
+    if (rest <= 0.0) { continue; }
+    let half = sqrt(rest) * r / CELL;
+    for (var x = max(lo.x, i32(ceil(q.x - half - 0.5))); x <= min(hi.x, i32(floor(q.x + half - 0.5))); x++) {
+      let e = (vec3f(vec3i(x, y, z)) + 0.5 - q) * CELL / r;
+      let g = dens * exp(-2.2 * dot(e, e));
+      if (g > 0.0005) {
+        let i = cell_at(vec3i(x, y, z)) * 4u;
+        atomicAdd(&A[i], u32(g * 4096.0));
+        if (hue.r + hue.g + hue.b > 0.0) { for (var k = 0u; k < 3u; k++) { atomicAdd(&A[i + 1u + k], u32(g * hue[k] * 4096.0)); } }
+      }
+    }
+  } }
 }
 fn air(q: vec3f) -> vec4f {                                                      // q in cells of the last picture's box; nothing comes in from outside
   let u = q / vec3f(SIZE);
   if (any(u < vec3f(0.0)) || any(u > vec3f(1.0))) { return vec4f(0.0); }
   return textureSampleLevel(Old, smp, u, 0.0);
 }
-fn mist(q: vec3f) -> f32 {
+fn mist4(q: vec3f) -> vec4f {
   let u = q / vec3f(SIZE);
-  if (any(u < vec3f(0.0)) || any(u > vec3f(1.0))) { return 0.0; }
-  return textureSampleLevel(MistOld, smp, u, 0.0).x;
+  if (any(u < vec3f(0.0)) || any(u > vec3f(1.0))) { return vec4f(0.0); }
+  return textureSampleLevel(MistOld, smp, u, 0.0);
 }
+fn mist(q: vec3f) -> f32 { return mist4(q).x; }
 @compute @workgroup_size(8, 8, 4) fn step_air(@builtin(global_invocation_id) id: vec3u) {
   let c = vec3i(id);
   if (any(c >= SIZE)) { return; }
   let dt = G[1].w;
   let at = vec3f(c) + 0.5 + G[1].xyz;                                           // the same place in last picture's box
   let p = (vec3f(c) + 0.5) * CELL + G[0].xyz;
-  var fed = f32(atomicLoad(&A[cell_at(c)])) / 4096.0;
+  let fi = cell_at(c) * 4u;
+  var fed = f32(atomicLoad(&A[fi])) / 4096.0;
+  let fed_tint = vec3f(f32(atomicLoad(&A[fi + 1u])), f32(atomicLoad(&A[fi + 2u])), f32(atomicLoad(&A[fi + 3u]))) / 4096.0;
   let here = air(at);
   let from_q = at - here.xyz * (dt / CELL);
   var s = air(from_q);
@@ -3932,6 +3995,12 @@ fn mist(q: vec3f) -> f32 {
   }
   var thrown = 0.0;
   s = mix(s, around, 1.0 - exp(-dt * vec4f(vec3f(1.5), 1.6 * spread)));
+  var tint = mist4(from_q).yzw;                                                 // the coloured part of the smoke goes wherever the smoke goes
+  if (spread > 0.0 && s.w > 0.0) {
+    let i = vec3f(1.0, 0.0, 0.0);
+    let beside = (mist4(from_q + i) + mist4(from_q - i) + mist4(from_q + i.yxy) + mist4(from_q - i.yxy) + mist4(from_q + i.yyx) + mist4(from_q - i.yyx)).yzw / 6.0;
+    tint = mix(tint, beside, 1.0 - exp(-dt * 1.6 * spread));
+  }
   var v = s.xyz;
   let slope = vec3f(xp.w - xm.w, yp.w - ym.w, (zp.w - zm.w) * 0.6);
   v -= slope * (min(1.0, 1.0 / (0.15 + s.w)) * 3.2 * spread * dt);
@@ -3983,13 +4052,15 @@ fn mist(q: vec3f) -> f32 {
   }
   v = mix(v, gust * (0.45 * P[1].x), pull * (1.0 - exp(-dt * 5.0)) * step(0.001, P[1].x));
   // The game's own puffs behind a car that's driving, not spinning its wheels, on a wet road are water: they become spray
-  let water = fed * smoothstep(5.0, 11.0, rush) * saturate(G[30].x * 4.0);
+  let water = max(fed - top3(fed_tint), 0.0) * smoothstep(5.0, 11.0, rush) * saturate(G[30].x * 4.0);
   fed -= water;
   // New smoke moves with the car that made it, a little slower, and wells up
   if (fed > 0.003) { v = mix(v, gust * (0.3 * P[1].x * min(pull * 2.0, 1.0)) + vec3f(0.0, 0.0, 0.5 * P[0].w), (1.0 - exp(-dt * 4.0)) * fed / (fed + s.w)); }
-  var w = s.w * exp(-dt / max(P[0].y, 0.05));
+  let left = exp(-dt / max(P[0].y, 0.05));
+  var w = s.w * left;
   w = max(w, 0.0) - 0.0006 * dt;
   w = max(w, fed);
+  tint = max(tint * left, fed_tint);
   if (raining) {
     let gusty = 0.72 + 0.28 * sin(p.x * 3.1 + t * 23.0) * sin(p.y * 2.7 - t * 19.0);      // never quite even
     thrown *= gusty;
@@ -3999,13 +4070,16 @@ fn mist(q: vec3f) -> f32 {
   let h = dot(G[3].xyz, p) + G[3].w;
   if (h < 0.35) { v.z = max(v.z, 0.0); }                                         // the road stops it
   let edge = min(min(f32(min(c.x, SX - 1 - c.x)), f32(min(c.y, SX - 1 - c.y))), f32(SZ - 1 - c.z) + 1.0) / 8.0;
+  tint *= mix(exp(-dt * 6.0), 1.0, saturate(edge));
   w *= mix(exp(-dt * 6.0), 1.0, saturate(edge));                                  // thins out at the edge of the box
   m *= mix(exp(-dt * 6.0), 1.0, saturate(edge));
   if (w < 0.0008) { w = 0.0; }
+  w = min(w, 20.0);
+  tint *= min(1.0, w / max(top3(tint), 1e-5));
   if (m < 0.003) { m = 0.0; }
   v *= min(1.0, 40.0 / max(length(v), 1e-3));
   if (w > 0.004 || m > 0.006) { atomicStore(&O[block_at(c)], 1u); }
-  textureStore(MistNew, c, vec4f(min(m, 20.0), 0.0, 0.0, 0.0));
+  textureStore(MistNew, c, vec4f(min(m, 20.0), tint));
   textureStore(New, c, vec4f(v, min(w, 20.0)));
 }
 // Light in every cell with smoke. Here 'Old' is the air just worked out
@@ -4124,15 +4198,19 @@ fn walk(cam: vec3f, ray: vec3f, zs: f32, jitter: f32, base: vec3f) -> vec4f {
     h = clamp(z * 0.03, 0.16, 0.6);
     let u = q / vec3f(vec3i(SX, SX, SZ));
     let s = textureSampleLevel(Air, smp, u, 0.0);
-    var m = 0.0;
-    if (raining) { m = textureSampleLevel(Mist, smp, u, 0.0).x; }
+    let M = textureSampleLevel(Mist, smp, u, 0.0);
+    let m = select(0.0, M.x, raining);
     if (max(s.w, m) > 0.003) {
-      let all = s.w * Q[0].z + m;
+      let top = max(M.y, max(M.z, M.w));
+      let own = saturate(top / max(s.w, 1e-4));                                   // smoke with a colour of its own (nitrous) keeps it, and stays as thick as the game's
+      let hue = mix(vec3f(1.0), M.yzw / max(top, 1e-4), own);
+      let gray = mix(Q[2].x, 1.0, own);
+      let all = s.w * mix(Q[0].z, max(Q[0].z, ${f(SIM_THICK)}), own) + m;
       let wet = m / max(all, 1e-4);
       let k = all * wisps(o + ray * z + G[0].xyz, s, z, all, wet) * h * len * saturate((zs - z) / h + 0.3) * smoothstep(0.2, 1.4, z);
       let a = 1.0 - exp(-k);
       let l = textureSampleLevel(Lit, smp, u, 0.0);
-      let c = mix(base * Q[2].x, spray_colour(m), wet) * mix(0.62, 1.15, l.a) + l.rgb * mix(Q[2].x, 1.0, wet);
+      let c = mix(mix(base * gray, hue * G[32].x, own), spray_colour(m), wet) * mix(0.62, 1.15, l.a) + l.rgb * mix(hue * gray, vec3f(1.0), wet);
       sum += c * (a * T);
       T *= 1.0 - a;
     }
@@ -4156,11 +4234,15 @@ fn walk(cam: vec3f, ray: vec3f, zs: f32, jitter: f32, base: vec3f) -> vec4f {
   var got = vec4f(0.0);
   if (Q[1].z > 0.5) { got = walk(cam, ray, zs, jitter, G[2].rgb); }
   let C = textureLoad(cTex, px, 0);
-  let tau = C.a * Q[0].z * Q[1].w;
+  let flat_c = C.rgb / max(C.a, 1e-4);
+  let top = max(flat_c.r, max(flat_c.g, flat_c.b));
+  let own = smoothstep(0.35, 0.6, (top - min(flat_c.r, min(flat_c.g, flat_c.b))) / max(top, 1e-4));     // the same for puffs outside the box
+  let gray = mix(Q[2].x, 1.0, own);
+  let tau = C.a * mix(Q[0].z, max(Q[0].z, ${f(SIM_THICK)}), own) * Q[1].w;
   if (tau < 0.003 || got.a > 0.98) { OUT[at] = pack2x16float(got.rg); OUT[at + 1u] = pack2x16float(got.ba); return; }
   let D = textureLoad(dTex, px, 0);
-  var base = mix(vec3f(dot(C.rgb / C.a, vec3f(0.299, 0.587, 0.114))), C.rgb / C.a, 0.15);     // only a hint of the colour the game gave it
-  if (G[30].x > 0.0) { base = mix(base, spray_colour(0.5) / max(Q[2].x, 0.1), saturate(G[30].x)); }      // cars farther away throw up spray too
+  var base = mix(vec3f(dot(C.rgb / C.a, vec3f(0.299, 0.587, 0.114))), C.rgb / C.a, mix(0.15, 1.0, own));     // only a hint of the colour the game gave it, unless it's a strong one
+  if (G[30].x > 0.0) { base = mix(base, spray_colour(0.5) / max(Q[2].x, 0.1), saturate(G[30].x) * (1.0 - own)); }      // cars farther away throw up spray too
   let mid = clamp(length(U2F_V[31].xyz - cam), 2.0, 60.0) * exp2(D.x / C.a);
   let wide = clamp(0.75 * D.z / C.a + 0.8 * mid * sqrt(max(D.y / C.a - D.x * D.x / (C.a * C.a), 0.0)), 0.12, 8.0);     // half the depth of the cloud here
   let z0 = max(mid - wide * 1.7, 0.15);
@@ -4201,8 +4283,8 @@ fn walk(cam: vec3f, ray: vec3f, zs: f32, jitter: f32, base: vec3f) -> vec4f {
     if (k < 1e-4) { continue; }
     let a = 1.0 - exp(-k);
     var l = base * mix(0.62, 1.15, open);
-    if (night) { l += u2fx_fx_light(ray * z + cam, 0.6 * (1.0 - open)) * Q[1].y * mix(vec3f(0.8), min(base * 2.0, vec3f(1.0)), 0.5); }
-    sum += l * (Q[2].x * a * T);
+    if (night) { l += u2fx_fx_light(ray * z + cam, 0.6 * (1.0 - open)) * Q[1].y * mix(mix(vec3f(0.8), min(base * 2.0, vec3f(1.0)), 0.5), flat_c / max(top, 1e-4), own); }
+    sum += l * (gray * a * T);
     T *= 1.0 - a;
     if (T < 0.01) { break; }
   }
@@ -4305,7 +4387,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     if (!g.smoke && Object.keys(g.sizes).filter((x) => x % 9).length >= 5) g.smoke = true;     // others grow too: tire tracks by 27 vertices, some by 18 or 54
     return g.smoke;
   }
-  const VOL = { state: 'waiting for smoke', error: null, draws: 0, maps: 0, pipes: new WeakMap(), cards: [], neon: [], neonAge: 9, sheets: 0, neonSeen: 0, neonPipes: new WeakMap(), lists: new WeakMap(), ready: false, flushes: 0, lastFlushes: 1, stepped: true, puffed: false, wasPuffed: false, activeUntil: 0, turn: 0, fresh: true, off: false, on: false, empty: true, w: 0, h: 0 };
+  const VOL = { times: [], state: 'waiting for smoke', error: null, draws: 0, maps: 0, pipes: new WeakMap(), cards: [], neon: [], neonAge: 9, sheets: 0, neonSeen: 0, neonPipes: new WeakMap(), lists: new WeakMap(), ready: false, flushes: 0, lastFlushes: 1, stepped: true, puffed: false, wasPuffed: false, activeUntil: 0, turn: 0, fresh: true, off: false, on: false, empty: true, w: 0, h: 0 };
   function volFail(msg) {
     VOL.off = true; VOL.ready = false;
     VOL.state = 'off after an error'; VOL.error = String(msg).slice(0, 600);
@@ -4317,10 +4399,11 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
   const volOn = () => !VOL.off && !FX.off && !!SM.dev && !CMP.whole('original') && !!SSR.hist && SM.log.pictures > 0 && smUsed();
   // What smoke and spray share: the air and the walk through it
   function volBase(dev, ms) {
-    const F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE;
+    const F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE, V = GPUShaderStage.VERTEX;
     const depth = { sampleType: 'depth', multisampled: ms }, raw = { sampleType: 'unfilterable-float' }, ro = { type: 'read-only-storage' }, rw = { type: 'storage' }, un = { type: 'uniform' };
     const vol3 = { sampleType: 'float', viewDimension: '3d' }, out3 = { access: 'write-only', format: 'rgba16float', viewDimension: '3d' };
-    VOL.bgl ??= dev.createBindGroupLayout({ label: 'u2fx volume cards', entries: [{ binding: 0, visibility: F, buffer: un }, { binding: 1, visibility: F, texture: depth }, { binding: 2, visibility: F, buffer: ro }] });
+    VOL.bgl ??= dev.createBindGroupLayout({ label: 'u2fx volume cards', entries: [{ binding: 0, visibility: F | V, buffer: un }, { binding: 1, visibility: F, texture: depth }, { binding: 2, visibility: F | V, buffer: ro },
+      { binding: 3, visibility: V, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 } }] });
     if (!VOL.marchBgl) {
       const layout = (bgl) => origCreatePipelineLayout.call(dev, { label: 'u2fx volume', bindGroupLayouts: [bgl] });
       const make = (bgl, module, entryPoint) => origCreateComputePipelineAsync.call(dev, { label: `u2fx volume ${entryPoint}`, layout: layout(bgl), compute: { module, entryPoint } });
@@ -4355,6 +4438,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     const code = usable && volCards(fsText, desc.fragment.entryPoint, ms);
     const list = usable && simList(SM.vsCode.get(desc.vertex.module) ?? '', desc.vertex.entryPoint, fsText, desc.fragment.entryPoint);
     if (!code || !list) { VOL.error = 'unexpected smoke shader'; return; }
+    const cull = volCardVs(SM.vsCode.get(desc.vertex.module) ?? '', desc.vertex.entryPoint);
     dev.pushErrorScope('validation');
     try {
       volBase(dev, ms);
@@ -4364,7 +4448,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       const all = [
         origCreateRenderPipelineAsync.call(dev, { label: 'u2fx volume cards',
           layout: origCreatePipelineLayout.call(dev, { label: 'u2fx volume cards', bindGroupLayouts: [...bgls, VOL.bgl] }),
-          vertex: desc.vertex, primitive: desc.primitive,
+          vertex: cull ? { ...desc.vertex, module: mod('u2fx volume cards', cull), entryPoint: 'u2fx_card_vs' } : desc.vertex, primitive: desc.primitive,
           fragment: { module: mod('u2fx volume cards', code), entryPoint: 'u2fx_fx_fs', ...opt, targets: VOL_TARGETS.map((t) => target(...t)) } }),
         origCreateRenderPipelineAsync.call(dev, { label: 'u2fx volume puffs',
           layout: origCreatePipelineLayout.call(dev, { label: 'u2fx volume puffs', bindGroupLayouts: [...bgls, VOL.listBgl] }),
@@ -4398,9 +4482,10 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     VOL.simSet = buf(64, B.UNIFORM | B.COPY_DST);
     VOL.state = 'starting';
     VOL.box = buf(64 * 16, B.STORAGE);
-    VOL.fed = buf(SIM_X * SIM_X * SIM_Z * 4, B.STORAGE | B.COPY_DST);
+    VOL.fed = buf(SIM_X * SIM_X * SIM_Z * 16, B.STORAGE | B.COPY_DST);     // per cell: amount, coloured amount x 3
     VOL.occ = buf((SIM_X / 8) ** 2 * (SIM_Z / 8) * 4, B.STORAGE | B.COPY_DST);
     VOL.drawSet = buf(256 * 64, B.UNIFORM | B.COPY_DST);
+    VOL.cardSet = buf(256 * CARD_SETS, B.UNIFORM | B.COPY_DST);
     const tex = (size, format, dimension, usage) => dev.createTexture({ label: 'u2fx volume air', size, format, dimension, usage }).createView();
     const cube = () => tex([SIM_X, SIM_X, SIM_Z], 'rgba16float', '3d', T.STORAGE_BINDING | T.TEXTURE_BINDING);
     VOL.airs = [cube(), cube()];
@@ -4428,7 +4513,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
   function volBind(U, z) {
     const dev = SM.dev, buffer = (binding, b, extra) => ({ binding, resource: { buffer: b, ...extra } }), visu = buffer(0, U.buf, { offset: U.off, size: 3200 });
     const group = (label, layout, entries) => origCreateBindGroup.call(dev, { label, layout, entries });
-    VOL.bg = group('u2fx volume cards', VOL.bgl, [visu, { binding: 1, resource: z }, buffer(2, VOL.box)]);
+    VOL.bg = group('u2fx volume cards', VOL.bgl, [visu, { binding: 1, resource: z }, buffer(2, VOL.box), buffer(3, VOL.cardSet, { size: 16 })]);
     VOL.listBg = group('u2fx volume puffs', VOL.listBgl, [visu, buffer(1, VOL.drawSet, { size: 16 })]);
     VOL.neonBg = group('u2fx volume neon', VOL.neonBgl, [visu, buffer(1, VOL.box)]);
     // [k]: k = which of the two airs is the newer one
@@ -4456,17 +4541,31 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     if (VOL.neon.length) VOL.neonAge = 0;
     VOL.neon = [];
   }
+  // Where the puffs of each draw start, so that its vertices can be put together again. Every draw of a picture gets a place of its own;
+  // the last place stays empty and is for draws that came too late
+  const CARD_SETS = 512;
+  function cardSets(cards) {
+    const from = VOL.cardAt ?? 0, n = Math.min(cards.length, CARD_SETS - 1 - from);
+    if (n > 0) {
+      const data = new Uint32Array(n * 64);
+      for (let i = 0; i < n; i++) { const { ib, args: [, , first, base] } = cards[i]; data.set(ib ? [base + first / 6 * 4, 4] : [first, 6], i * 64); }
+      SM.dev.queue.writeBuffer(VOL.cardSet, from * 256, data);
+      VOL.cardAt = from + n;
+    }
+    return (i) => [(i < n ? from + i : CARD_SETS - 1) * 256];
+  }
   function simStep(enc, cards, t) {
     const dev = SM.dev, data = new Uint32Array(64 * 64);
     const list = [];
-    let puffs = 0;
+    let puffs = 0, lost = 0;
     for (const d of cards) {
       const [n, , first, base] = d.args;
-      const count = Math.floor(n / 6);
-      if (!count || list.length >= 64 || puffs + count > SIM_PUFFS || !VOL.lists.get(d.game)) continue;
+      const all = Math.floor(n / 6), count = list.length >= 64 || !VOL.lists.get(d.game) ? 0 : Math.min(all, SIM_PUFFS - puffs);     // too many: as many as fit, never none
+      lost += all - count;
+      if (!count) continue;
       const per = d.ib ? 4 : 6;                        // corners stored per puff
       data.set([puffs, d.ib ? base + first / 6 * 4 : first, per, 0], list.length * 64);
-      list.push(d);
+      list.push(count < all ? { ...d, args: [count * 6, ...d.args.slice(1)] } : d);
       puffs += count;
     }
     if (list.length) dev.queue.writeBuffer(VOL.drawSet, 0, data, 0, list.length * 64);
@@ -4492,6 +4591,8 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     VOL.turn = 1 - k;
     run('u2fx volume light', VOL.turn, [[S.light]]);
     VOL.stepped = true;
+    const T = VOL.times, was = T[T.length - 1];                                    // for Save report: when the game had puffs and how many
+    if (!was || was[1] !== puffs || was[2] !== lost) { T.push([Math.round(performance.now()), puffs, lost]); if (T.length > 3000) T.splice(0, 1000); }
     VOL.puffs = puffs;
     VOL.air = (VOL.air ?? 0) + 1;
   }
@@ -4529,7 +4630,8 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       const clear = VOL.empty || test;
       if (test || cards.length) {
         const p = origBeginRenderPass.call(enc, { label: 'u2fx volume cards', colorAttachments: VOL.views.map((view) => ({ view, loadOp: clear ? 'clear' : 'load', clearValue: [0, 0, 0, 0], storeOp: 'store' })) });
-        for (const d of cards) { origSetPipeline.call(p, d.pipe); p.setBindGroup(2, VOL.bg); volDraw(p, d); }
+        const at = cardSets(cards);
+        cards.forEach((d, i) => { origSetPipeline.call(p, d.pipe); p.setBindGroup(2, VOL.bg, at(i)); volDraw(p, d); });
         p.end();
         if (!test) VOL.empty = false;
       }
@@ -4630,7 +4732,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
   function fxGlows() {
     const last = Math.max(0, ...[...FX.glows.values()].map((g) => g.at));     // counted back from the last draw: the game may be paused
     const list = [...FX.glows.values()].filter((g) => last - g.at < 4000).map(({ at, ...g }) => g);
-    return { pictures: SM.log.pictures, list };
+    return { pictures: SM.log.pictures, list, puffTimes: VOL.times, puffNow: Math.round(performance.now()) };
   }
 
   // Called when the game finishes a pass of its main view: draw what was noted, from the lights
@@ -5041,7 +5143,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
         SM.fresh = true;
         VOL.empty = VOL.fresh = true;
         VOL.lastFlushes = Math.max(VOL.flushes, 1); VOL.flushes = 0;
-        VOL.wasPuffed = VOL.puffed; VOL.puffed = VOL.stepped = false; VOL.neon = []; VOL.neonAge++;
+        VOL.wasPuffed = VOL.puffed; VOL.puffed = VOL.stepped = false; VOL.cardAt = 0; VOL.neon = []; VOL.neonAge++;
         FX.fresh = FX.empty = true;            // the smoke picture may span several passes; it starts clean at the first one that has some
         SSR.fresh = true;
       }
