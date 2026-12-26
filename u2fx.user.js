@@ -2857,7 +2857,7 @@ fn pool_hue(road: vec3f) -> vec3f {
       if (want.test(String(x.label)) && /ibl_coat|in_garage|coat_|ssr|glass|blur_face/.test(x.code) || used.has(hash)) sources[`${x.label} ${hash}`] = x.code;
     }
     const out = { version: GM_VERSION, tune: TUNE.ssr, cubeShot: shot, lightLog: lightLogData(), shadows: SM.log, smoke: { ...FX.log, volume: { state: VOL.state, error: VOL.error, draws: VOL.draws, maps: VOL.maps, air: VOL.air, puffs: VOL.puffs, neonSheets: VOL.sheets, neonSeen: VOL.neonSeen, flushes: VOL.lastFlushes }, puffs: [...FX.groups.values()] }, neon: { roadBelowCar: LIGHT.road?.[0], lightAboveRoad: LIGHT.road?.[1] }, glows, ssr: SSR.log, live: !!ssrCurrentRes(), gpuErrors: SSR.fault, ua: navigator.userAgent, cube: fx.cubeInfo(),
-      page: document.querySelector('script[src*="main.js"]')?.src, shaderCount: fx.shaders.size, patchLog: fx.patchLog, shaders, sources };
+      page: document.querySelector('script[src*="main.js"]')?.src, shaderCount: fx.shaders.size, patchLog: fx.patchState(), shaders, sources };
     saveJson('u2fx-report.json', out);
     const msg = shot.faces ? `Report saved, cubemap captured ${Math.round(shot.filled * 100)}%` : 'Report saved, but no cubemap captured';
     console.log(`[u2fx] ${msg}`);
@@ -2899,7 +2899,12 @@ fn pool_hue(road: vec3f) -> vec3f {
     overrides: ls(OVERRIDE_KEY, '{}'),
     PATCHES, TUNE,
 
-    status() { console.table(this.patchLog); },
+    // Patches whose shader never turned up are listed too: the game renamed it, or hasn't used it yet
+    patchState() {
+      const seen = new Set(this.patchLog.map((r) => r.id));
+      return [...this.patchLog, ...PATCHES.filter((p) => !seen.has(p.id)).map((p) => ({ shader: p.label, id: p.id, status: 'shader not seen' }))];
+    },
+    status() { console.table(this.patchState()); },
     shadowLog: () => ({ ...SM.log, vertex: SM.log.vertex ? `${SM.log.vertex.length} characters` : null }),
     list() {
       console.table(PATCHES.map((p) => ({ id: p.id, shader: p.label, on: !this.disabled.has(p.id), desc: p.desc })));
@@ -5199,10 +5204,15 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
 
   // ---- hook: shader modules -------------------------------------------------
   const origCreateShaderModule = GPUDevice.prototype.createShaderModule;
-  const carLabel = (label, code) =>
-    (typeof label === 'string' && /^ps_\d+_vis(_centroid)?$/.test(label) && code.includes('ibl_coat')) ? 'ps_274_vis'
-      : (typeof label === 'string' && /^vis composite (mw )?[14]x$/.test(label)) ? 'vis composite'
-        : label;
+  // In Firefox the game writes a shader's settings into its code and adds them to its name, as in
+  // "ps_273_vis ALPHA_FUNC=8 PROJ=0" or "vis composite 4x HAS_AO=1 HAS_WET=1". Names are compared without them.
+  const baseLabel = (label) => (typeof label === 'string' ? label.replace(/( [A-Z][A-Z0-9_]*=\S+)+$/, '') : label);
+  const carLabel = (label, code) => {
+    const base = baseLabel(label);
+    if (typeof base !== 'string') return base;
+    if (/^ps_\d+_vis(_centroid)?$/.test(base) && code.includes('ibl_coat')) return 'ps_274_vis';
+    return /^vis composite (mw )?[14]x$/.test(base) ? 'vis composite' : base;
+  };
   GPUDevice.prototype.createShaderModule = function (desc) {
     let newDesc = desc;
     let tag = null;
@@ -5212,7 +5222,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       // The car shader's number and MSAA "_centroid" suffix can change between game builds.
       const label = carLabel(rawLabel, code);
       const hash = fnv1a(code);
-      if (!fx.shaders.has(hash)) fx.shaders.set(hash, { code, label, count: 0 });
+      if (!fx.shaders.has(hash)) fx.shaders.set(hash, { code, label: rawLabel, count: 0 });
       fx.shaders.get(hash).count++;
 
       if (fx.overrides[hash]) {
