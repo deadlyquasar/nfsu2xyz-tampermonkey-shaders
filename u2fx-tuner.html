@@ -7,7 +7,7 @@
   "manifestVersion": 1,
   "id": "u2fx.tuner",
   "name": "U2FX Tuner",
-  "version": "0.79",
+  "version": "0.83",
   "layer": "dock",
   "feeds": ["car"],
   "rateHz": 1,
@@ -114,7 +114,7 @@
         <div class="row-btns">
           <button id="report" title="Downloads u2fx-report.json with a copy of the reflections. Keep your car on screen and the camera still.">Save report</button>
           <button id="lightlog" title="Downloads the last 30 seconds of light readings as u2fx-lightlog.json. Click it right after you see a flicker.">Save light log (last 30 s)</button>
-          <button id="export" title="Prints the current values to the browser console as a block you can paste into the script">Print settings to console</button>
+          <button id="export" title="Downloads u2fx-settings.json with all your current settings and the taillights saved for each car">Export my settings</button>
         </div>
         <div id="debug"></div>
         <details>
@@ -195,7 +195,7 @@
       ]],
     ] },
     { name: 'Paint and body edges', needs: ['onEdges'], items: [
-      ['paintFix', 'Gloss on bodies the game marks as unpainted', 'select', [[0, 'Off'], [1, 'Car bodies'], [2, 'Everything (also signs, interior)']]],
+      ['paintFix', 'Gloss on bodies the game marks as unpainted', 'select', [[0, 'Off'], [1, 'Car bodies, only if needed'], [2, 'Everything (also signs, interior)']]],
       ['flakeGain', 'Metallic sparkle', 0, 3, 0.05],
       ['wave', 'Panel waviness', 0, 0.1, 0.001],
       ['peel', 'Orange peel', 0, 0.03, 0.0005],
@@ -258,7 +258,21 @@
         ['lampFade', 'Then fade its shadow over (s)', 0.1, 6, 0.1],
       ]],
     ] },
+    { name: 'Headlights (saved per car)', needs: ['onHead'], items: [
+      ['headTex', 'Headlight texture, without the glow', 0, 2, 0.05],
+      ['headGlow', 'Glow of the reflector when on', 0, 2, 0.05],
+      ['headRefl', 'Reflections on the lens', 0, 3, 0.05],
+      ['headPattern', 'Lens glass', 'select', [[0, 'Clear'], [1, 'Vertical ribs'], [2, 'Square blocks']]],
+      ['headFilm', 'Rainbow shimmer in reflections', 0, 1, 0.05],
+    ], more: [
+      ['Lens shape', [
+        ['headSize', 'Width of ribs and blocks (m)', 0.004, 0.05, 0.001],
+        ['headBend', 'How much the glass bends the light', 0, 1.5, 0.05],
+        ['headDepth', 'Depth behind the lens (m)', 0, 0.04, 0.001],
+      ]],
+    ] },
     { name: 'Taillights (saved per car)', needs: ['onTail'], items: [
+      ['lensTex', 'Taillight texture, without the glow', 0, 2, 0.05],
       ['tailLevel', 'Parking lights', 0, 2, 0.05],
       ['brakeLevel', 'Brake lights', 0, 3, 0.05],
       ['lampFx', 'Depth behind the lens', 0, 2, 0.05],
@@ -351,6 +365,7 @@
     ['onBounce', 'Light from the road', 'Neon and lit road shining up onto the car'],
     ['onShadow', 'Car shadows', 'Shadows from streetlamps and headlights'],
     ['onEdges', 'Body edge highlights', 'Thin lines of light along body edges'],
+    ['onHead', 'Headlight lenses', 'Darker housings, reflections and optional ribbed glass'],
     ['onTail', 'Taillights with depth', 'Bulbs behind the lens in place of flat lights'],
     ['onSmoke', '3D smoke and spray', 'Off: the game\'s flat smoke, no rain spray'],
     ['onSmokeLight', 'Lit smoke', 'Lights color the smoke'],
@@ -398,11 +413,11 @@
 
   const btnTimers = {};
   let dead = false;             // the userscript answered, but only to say why it isn't running
-  const btnNames = { speed: $('speed').textContent, report: $('report').textContent, lightlog: $('lightlog').textContent };
+  const btnNames = { speed: $('speed').textContent, report: $('report').textContent, lightlog: $('lightlog').textContent, export: $('export').textContent };
   let rate = null;              // the last reading of the picture counter
   window.addEventListener('message', (ev) => {
     const m = ev.data;
-    const btn = m && { speedText: 'speed', reportText: 'report', logText: 'lightlog' }[m.__u2fx];
+    const btn = m && { speedText: 'speed', reportText: 'report', logText: 'lightlog', exportText: 'export' }[m.__u2fx];
     if (btn) {
       const b = $(btn);
       b.textContent = String(m.text);
