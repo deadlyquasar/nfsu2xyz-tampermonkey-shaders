@@ -15,6 +15,10 @@ The folks updating NFSU2.xyz are doing excellent work adding more features nearl
 
 
 
-Example over at https://youtu.be/SVqAOA2JbhE
+Example over at https://youtu.be/rKXYijCMUz8
+
+older example at https://youtu.be/SVqAOA2JbhE
+
+<img width="2048" height="1113" alt="nfsu2-2026-12-27_130313" src="https://github.com/user-attachments/assets/c78bad7d-8f0d-4d04-9c97-4c79b16c1e30" />
 
 <img width="2658" height="1602" alt="nfsu2-2026-12-21_011651" src="https://github.com/user-attachments/assets/271b2c77-4325-4d1f-a834-2f33a16ba8f5" />
