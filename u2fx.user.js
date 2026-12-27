@@ -2225,7 +2225,8 @@ fn u2fx_covered(q: vec2i) -> f32 {
   if (!HAS_MSAA_EDGE) { return 1.0; }
   let z = vec4f(vis_lin_depth(textureLoad(zTex, q, 0)), vis_lin_depth(textureLoad(zTex, q, 1)), vis_lin_depth(textureLoad(zTex, q, 2)), vis_lin_depth(textureLoad(zTex, q, 3)));
   let first = min(min(z.x, z.y), min(z.z, z.w));
-  return dot(select(vec4f(0.0), vec4f(0.25), z < vec4f(first + max(0.1, first * 0.03))), vec4f(1.0));
+  // step, not a vector select: with that, Firefox on Windows can't make the 4x antialiasing pipeline and the whole final picture is lost
+  return dot(vec4f(1.0) - step(vec4f(first + max(0.1, first * 0.03)), z), vec4f(0.25));
 }
 // The smooth direction for a partly covered pixel: from the wholly covered one next to it on the same part. What is noted in the pixel itself can
 // be the hidden panel just behind the edge, which gave dashes
@@ -4225,7 +4226,7 @@ struct U2fxShadowV { @builtin(position) pos: vec4f, @location(0) q: vec3f }
     names: new WeakMap(),       // GPUShaderModule -> its label, for the report
     comp: new WeakSet(),        // final picture modules and pipelines reading the maps
     compPipes: new WeakSet(),
-    on: false, off: false, trust: undefined, fresh: true, frame: -1, ver: -1, pass: null, draws: [],
+    on: false, off: false, mine: false, trust: undefined, fresh: true, frame: -1, ver: -1, pass: null, draws: [],
     log: { pipelines: 0, unusable: 0, draws: 0, maps: 0, frames: 0, pictures: 0, missed: 0, state: 'waiting for a car', error: null, vertex: null },
   };
   const smUsed = () => !SM.off && !fx.disabled.has('car-shadows');
@@ -5257,7 +5258,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
   }
   const volWanted = () => volOn() && (CMP.side(1) ?? CMP.sets()[0]).smokeThick > 0;       // smoke
   const mistWanted = () => volOn() && (CMP.side(1) ?? CMP.sets()[0]).rainMist > 0;       // spray in the rain
-  const volOn = () => !VOL.off && !FX.off && !!SM.dev && !CMP.whole('original') && !!SSR.hist && SM.log.pictures > 0 && smUsed();
+  const volOn = () => !VOL.off && !FX.off && !!SM.dev && !CMP.whole('original') && !!SSR.hist && SM.log.pictures > 0 && SM.mine && smUsed();
   // What smoke and spray share: the air and the walk through it
   function volBase(dev, ms) {
     const F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE, V = GPUShaderStage.VERTEX;
@@ -6015,6 +6016,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
         if (at) at.final = true;
         if (real) { slot = 2; group = (n) => SM.readBg[n]; }
         SM.log.pictures++;
+        SM.mine = !!real;                                  // our 3D smoke is drawn by our final picture: without it the game keeps its own smoke
         if (SPEED.on) speedTick();
         if (SM.fresh && SM.trust) SM.log.missed++;         // a picture without a new map: the last one is used
         SM.fresh = true;
