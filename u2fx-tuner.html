@@ -7,7 +7,7 @@
   "manifestVersion": 1,
   "id": "u2fx.tuner",
   "name": "U2FX Tuner",
-  "version": "0.76",
+  "version": "0.79",
   "layer": "dock",
   "feeds": ["car"],
   "rateHz": 1,
@@ -431,7 +431,7 @@
     if (m.shaders === 0) return m.car ? 'can\'t see the game drawing. If you\'re already driving, set render_thread = off in the game\'s settings.ini' : 'the game hasn\'t started its graphics yet';
     const p = m.paint, s = m.prep, failed = (p?.failed ?? 0) + (s?.failed ?? 0);
     const text = p && p.ready + p.failed < p.wanted ? `preparing paint, ${p.ready + p.failed} of ${p.wanted} done\u2026`
-      : s && s.ready + s.failed < s.wanted ? `preparing effects, ${s.ready} of ${s.wanted} done\u2026`
+      : s && s.ready + s.failed < s.wanted ? `preparing paint and effects, ${s.ready} of ${s.wanted} done\u2026`
         : m.live ? 'running' : 'waiting for the game\'s picture';
     return text + (failed ? ` · ${failed} parts failed, please save a report` : '') + (m.car ? ` · ${m.car.name}` : '');
   }
