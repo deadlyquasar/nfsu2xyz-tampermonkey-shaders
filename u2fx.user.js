@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.76
+// @version      0.79
 // @description  Label-matched WGSL patches for car paint, glass, rain-on-glass, wet roads and car shadows.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
@@ -2225,7 +2225,8 @@ fn u2fx_covered(q: vec2i) -> f32 {
   if (!HAS_MSAA_EDGE) { return 1.0; }
   let z = vec4f(vis_lin_depth(textureLoad(zTex, q, 0)), vis_lin_depth(textureLoad(zTex, q, 1)), vis_lin_depth(textureLoad(zTex, q, 2)), vis_lin_depth(textureLoad(zTex, q, 3)));
   let first = min(min(z.x, z.y), min(z.z, z.w));
-  return dot(select(vec4f(0.0), vec4f(0.25), z < vec4f(first + max(0.1, first * 0.03))), vec4f(1.0));
+  // step, not a vector select: with that, Firefox on Windows can't make the 4x antialiasing pipeline and the whole final picture is lost (hamilton-junior)
+  return dot(vec4f(1.0) - step(vec4f(first + max(0.1, first * 0.03)), z), vec4f(0.25));
 }
 // The smooth direction for a partly covered pixel: from the wholly covered one next to it on the same part. What is noted in the pixel itself can
 // be the hidden panel just behind the edge, which gave dashes
@@ -2427,33 +2428,31 @@ var<private> U2FX_SHADE: f32 = 1.0;   // for the shadow view: light left here
 var<private> U2FX_EDGE: vec3f;        // for the edge view
 var<private> U2FX_SSR: vec3f;         // for the reflection view: what the road's screen-space reflections add
 var<private> U2FX_LIFT: f32;   // share of the light here that is your headlights shining under a car: undoes the port's darkening there
+// What lamp i gives here: x = on a car without asking which way the panel faces, y = how far it faces the lamp, z = both
+fn u2fx_lamp_at(i: u32, pw: vec3f, n: vec3f, on_car: bool, reach: f32) -> vec3f {
+  let L = U2S.l[i];
+  let v = L.pr.xyz - pw;
+  let d2 = dot(v, v);
+  let r = min(clamp(L.pr.w * 0.72, 10.0, 32.0) * reach, 60.0);
+  if (L.cd.w <= 0.0 || d2 >= r * r || v.z <= 0.0) { return vec3f(0.0); }
+  let d = sqrt(d2);
+  let c = dot(n, v) / d;
+  let g = L.cd.w * dot(L.cd.rgb, vec3f(0.299, 0.587, 0.114)) * (1.0 - smoothstep(r * 0.35, r, d)) / (1.0 + d2 * 0.015 / (reach * reach)) * smoothstep(0.0, 0.35, v.z * reach / d);
+  let t = select(saturate(c), smoothstep(0.0, 0.45, c), on_car);
+  return vec3f(select(g * t, g, on_car), t, g * t);
+}
 fn u2fx_scene_shadow(p: vec3f, n: vec3f, ns: vec3f, on_car: bool, near: bool, beam: f32) -> f32 {
-  let W = vec3f(0.299, 0.587, 0.114);
   let nt = u2fx_tiles();
   var hid = 0.0;                                                               // share of your headlights hidden here
   if (beam > 0.01 && U2K.k.y > 0.0) { hid = (1.0 - u2fx_light_left(p, n, U.beams[0].org.xyz)) * U2K.k.y; }
   if (!near && hid <= 0.0) { return 1.0; }
   let pw = p + U.cam.xyz;
-  var I: array<f32, ${SM_LAMPS}>;                                               // what the surface gets from each lamp
-  var G: array<f32, ${SM_LAMPS}>;                                               // the same, on a car without asking which way the panel faces
-  var toward: array<f32, ${SM_LAMPS}>;
   var all = beam;
   let nl = select(0u, ${SM_LAMPS}u, nt > 0u);
   let reach = max(U2K.r.x, 0.5);
+  let face = select(n, ns, on_car);
   for (var i = 0u; i < nl; i++) {
-    let L = U2S.l[i];
-    if (L.cd.w <= 0.0) { continue; }
-    let v = L.pr.xyz - pw;
-    let d2 = dot(v, v);
-    let r = min(clamp(L.pr.w * 0.72, 10.0, 32.0) * reach, 60.0);
-    if (d2 >= r * r || v.z <= 0.0) { continue; }
-    let d = sqrt(d2);
-    let c = dot(select(n, ns, on_car), v) / d;
-    G[i] = L.cd.w * dot(L.cd.rgb, W) * (1.0 - smoothstep(r * 0.35, r, d)) / (1.0 + d2 * 0.015 / (reach * reach)) * smoothstep(0.0, 0.35, v.z * reach / d);
-    toward[i] = select(saturate(c), smoothstep(0.0, 0.45, c), on_car);
-    I[i] = G[i] * toward[i];
-    if (!on_car) { G[i] = I[i]; }
-    all += I[i];
+    all += u2fx_lamp_at(i, pw, face, on_car, reach).z;
   }
   var under = 0.0;
   if (!on_car) { under = u2fx_under_car(pw); }
@@ -2464,12 +2463,13 @@ fn u2fx_scene_shadow(p: vec3f, n: vec3f, ns: vec3f, on_car: bool, near: bool, be
   var left = 1.0 - hid * beam / max(beam + fill + ${SM_OTHERS} * (all - beam), 1e-3);
   if (k > 0.0) {
     for (var i = 0u; i < nl; i++) {
-      let part = G[i] / max(G[i] + fill + ${SM_OTHERS} * (all - I[i]), 1e-3);
+      let g = u2fx_lamp_at(i, pw, face, on_car, reach);
+      let part = g.x / max(g.x + fill + ${SM_OTHERS} * (all - g.z), 1e-3);
       if (part < 0.02) { continue; }
       // A panel turned away from the lamp shades itself. Its smooth direction decides that: the shadow map would show the flat polygons
       var dark = 0.0;
-      if (!on_car || toward[i] > 0.002) { dark = 1.0 - u2fx_light_left(p, n, U2S.l[i].pr.xyz); }
-      if (on_car) { dark = mix(U2K.r.w, dark, toward[i]); }
+      if (!on_car || g.y > 0.002) { dark = 1.0 - u2fx_light_left(p, n, U2S.l[i].pr.xyz); }
+      if (on_car) { dark = mix(U2K.r.w, dark, g.y); }
       left *= 1.0 - part * smoothstep(0.02, 0.08, part) * dark * k;
     }
   }
@@ -2514,7 +2514,7 @@ fn u2fx_scene_shadow(p: vec3f, n: vec3f, ns: vec3f, on_car: bool, near: bool, be
       u2fx_col = max(u2fx_col + u2fx_e.soft * (U2K.e.z * u2fx_cov), vec3f(0.0));
     }
   }
-  if (in_world && need_pos && !is_sky && !in_garage && !in_studio && day < 0.5 && zc < 70.0) {
+  if (U2K.k.x + U2K.k.y + U2K.k.z > 0.0 && in_world && need_pos && !is_sky && !in_garage && !in_studio && day < 0.5 && zc < 70.0) {
     let sp = rel_p + U.cam.xyz;
     let on_car = is_car > 0.5 || (edge_has_car && msaa_near_cov >= 0.5);        // antialiased outline, at least half car
     let near = on_car || u2fx_near_car(sp);
@@ -2728,7 +2728,7 @@ ${m}`,
       edits: [
         [
           /\n(\s*)PIDX = i\.pidx;\n/,
-          (m, ind) => `${m}${ind}U2FX_FRAG = i.pos.xy;\n${ind}U2FX_HAS_FRAG = true;\n`,
+          (m, ind) => `${m}${ind}U2FX_FRAG = i.pos.xy;\n${ind}U2FX_HAS_FRAG = true;\n${ind}if (u2fx_hidden(i.uv2.xyz)) { discard; }\n`,
         ],
         [
           /\n(\s*)let vis_lfw = length\(fwidth\(i\.uv5\.xyz\)\);\n/,
@@ -2750,11 +2750,23 @@ ${m}`,
           '\nfn vis_car_pbr(',
           (m) => `
 @group(3) @binding(10) var<storage, read_write> u2fxFacing: array<atomic<u32>>;    // 0-3 = width, then per pixel: nearness (16 bits), direction (2 x 8)
+// Parts that don't hide what's behind them (glass and so on) get a tiny stand-in buffer. Told by the buffer and not by a constant, because
+// every new value of a constant is another version of this shader to prepare, and until it's ready the game draws the part its plain way
+fn u2fx_solid(od: vec2u) -> bool { return od.x >= 2u && arrayLength(&u2fxFacing) >= 4u + od.x * od.y; }
+// Writing to buffers makes the graphics card shade hidden parts too. So a part behind something already drawn at this pixel stops here:
+// the game's depth test would throw it away in the end. Not with antialiasing, where the nearer part may cover only a bit of the pixel
+fn u2fx_hidden(rel: vec3f) -> bool {
+  let od = textureDimensions(u2fxHistOutC);
+  let px = vec2i(U2FX_FRAG);
+  if (U2FX_AA || !u2fx_solid(od) || any(px < vec2i(0)) || any(px >= vec2i(od))) { return false; }
+  let v = atomicLoad(&u2fxFacing[4u + u32(px.y) * od.x + u32(px.x)]) >> 16u;
+  return v > 0u && length(rel) > exp2(f32(65536u - v) / 7870.0) * 0.25 * 1.003 + 0.01;
+}
 fn u2fx_note_facing(rel: vec3f, u4: vec4f, gn: vec3f) {
   let od = textureDimensions(u2fxHistOutC);
   let px = vec2i(U2FX_FRAG);
   let dist = length(rel);
-  if (!U2FX_HAS_FRAG || od.x < 2u || any(px < vec2i(0)) || any(px >= vec2i(od)) || dist < 0.02 || dist > 79.0) { return; }
+  if (!U2FX_HAS_FRAG || !u2fx_solid(od) || any(px < vec2i(0)) || any(px >= vec2i(od)) || dist < 0.02 || dist > 79.0) { return; }
   var n = vis_car_norm(vec4f(0.0), -rel / dist, gn);                          // the flat polygon, turned to the camera...
   if (u4.w > 0.5 && dot(u4.xyz, u4.xyz) > 1e-5) { let s = normalize(u4.xyz); n = select(s, -s, dot(s, n) < 0.0); }    // ...tells which side of the smooth one is out
   var o = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-5);
@@ -2975,7 +2987,7 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.76';
+  const GM_VERSION = '0.79';
   // ---- cubemap direction check ----
   // The shader works the direction out by itself every frame. This only reads a few samples from our own buffer now and
   // then, to show in the tuner how well the game still follows the rule in u2fx_measure. Nothing here changes the picture.
@@ -3690,10 +3702,12 @@ fn pool_hue(road: vec3f) -> vec3f {
   // There the game prepares its shaders one after another and nothing is kept from the last visit. Ours are much longer, so
   // the whole queue had to wait for them. Now the game gets its own versions right away, and ours are prepared next to that,
   // one at a time and only for what is really on screen. Each one takes over as soon as it's ready.
+  // In Chrome the same for car paint only: until a version of the paint is ready the game draws that part with flat old paint.
+  // Its own good paint takes well under a second, so that one fills in.
   const LATE = {
     on: /Firefox\//.test(navigator.userAgent),
     text: new WeakMap(),        // the game's module -> { desc: our version, tag, mod }
-    queue: [], busy: null, wanted: 0, ready: 0, failed: 0,
+    queue: [], busy: new Set(), hold: [], wanted: 0, ready: 0, failed: 0,
     comp: false,                // a final picture of ours has been ready: later variants are made directly, so shadows don't blink off
   };
   const LOAD = { shader: null, car: null, inputs: null, pipes: [] };      // when things happened (ms since the page opened), for the report
@@ -3710,7 +3724,7 @@ fn pool_hue(road: vec3f) -> vec3f {
   }
   // What to hand to the browser now, and what to make later
   function latePlan(dev, desc, info) {
-    const own = LATE.on && LATE.text.get(desc?.fragment?.module ?? desc?.compute?.module);
+    const own = LATE.text.get(desc?.fragment?.module ?? desc?.compute?.module);
     if (!own) return info;
     if (desc.compute) return { ...info, desc: { ...info.desc, compute: lateSwap(dev, info.desc, info.desc.compute) } };
     if (desc.layout === 'auto' || (info.comp && LATE.comp)) {
@@ -3719,27 +3733,57 @@ fn pool_hue(road: vec3f) -> vec3f {
     return { ...info, desc, late: info.desc };
   }
   const lateRank = (rec) => (rec.label.startsWith('vis composite') ? 0 : rec.label.startsWith('ps_') ? 1 : 2);
-  function lateWant(rec) {                     // it's being drawn: ours is needed
+  const lateKey = (rec) => JSON.stringify(rec.late.desc.fragment?.constants ?? null);
+  const lateKind = ({ desc }) => [Object.entries(desc.fragment?.constants ?? {}).map((x) => x.join('=')).join(' '), `${desc.fragment?.targets?.length ?? 0} targets`,
+    desc.fragment?.targets?.[0]?.blend ? 'blended' : 'opaque', desc.depthStencil?.depthWriteEnabled ? 'depth' : 'no depth', `x${desc.multisample?.count ?? 1}`].join(', ');
+  function lateWant(rec) {                     // it's being drawn (Chrome: the game asked for it): ours is needed
     rec.late.state = 1;
+    rec.late.key = lateKey(rec);
     LATE.wanted++;
     LATE.queue.push(rec);
-    if (!LATE.busy) latePump();
+    latePump();
+  }
+  // Car paint takes over in one go once nothing is being prepared any more, so a car isn't half and half. Nothing waits longer than 15 s
+  function lateShow() {
+    const now = performance.now();
+    const more = LATE.queue.length || LATE.busy.size;
+    LATE.hold = LATE.hold.filter((h) => {
+      if (more && now - h.at < 15000) return true;
+      h.late.pipe = h.pipe;
+      h.note.shown = Math.round(now);
+      return false;
+    });
+    if (LATE.hold.length) setTimeout(lateShow, 1000);
   }
   function latePump() {
     LATE.queue.sort((a, b) => lateRank(a) - lateRank(b));
-    const rec = LATE.busy = LATE.queue.shift() ?? null;
-    if (!rec) return;
+    while (LATE.busy.size < (LATE.on ? 1 : 2)) {
+      // Two with the same code and constants: the second is nearly free once the first is done, so it waits
+      const i = LATE.queue.findIndex((q) => ![...LATE.busy].some((x) => x.own === q.own && x.late.key === q.late.key));
+      if (i < 0) return;
+      const rec = LATE.queue.splice(i, 1)[0];
+      LATE.busy.add(rec);
+      lateMake(rec);
+    }
+  }
+  function lateMake(rec) {
     const { dev, late } = rec, from = performance.now();
     const done = (ok) => {
       loadPipe(rec.label, from, ok);
-      setTimeout(latePump, 50);                // lets a few pictures through in between
+      const note = LOAD.pipes[LOAD.pipes.length - 1];
+      note.kind ??= lateKind(late);
+      setTimeout(() => { LATE.busy.delete(rec); latePump(); if (LATE.hold.length && !LATE.queue.length && !LATE.busy.size) lateShow(); }, 50);     // lets a few pictures through in between
+      return note;
     };
     const fail = (e) => { late.state = 3; LATE.failed++; console.error('[u2fx] our version of', rec.label, 'failed, the game\'s own stays:', e?.message ?? e); done(false); };
     try {
       origCreateRenderPipelineAsync.call(dev, { ...late.desc, vertex: lateSwap(dev, late.desc, late.desc.vertex), fragment: lateSwap(dev, late.desc, late.desc.fragment) }).then((p) => {
-        late.pipe = p; late.state = 2; LATE.ready++;
+        late.state = 2; LATE.ready++;
         if (lateRank(rec) === 0) LATE.comp = true;
-        done(true);
+        const note = done(true);
+        if (LATE.on) { late.pipe = p; return; }
+        LATE.hold.push({ late, pipe: p, at: performance.now(), note });
+        if (LATE.hold.length === 1) setTimeout(lateShow, 1000);
       }, fail);
     } catch (e) { fail(e); }
   }
@@ -3749,6 +3793,8 @@ fn pool_hue(road: vec3f) -> vec3f {
   const SSR = {
     dev: null,
     carModules: new WeakSet(),
+    solid: new WeakSet(),       // car pipelines that write depth, so they hide what's behind them
+    cuts: 0, cutAt: 0,          // full-size passes that started with empty depth: so far, and when the picture began
     layoutBGLs: new WeakMap(),  // GPUPipelineLayout -> [GPUBindGroupLayout]
     modInfo: new WeakMap(),     // GPUShaderModule -> { label, binds: [{ g, b, kind }] }
     layoutTags: new WeakMap(),  // GPUBindGroupLayout -> { label, binds: Map(binding -> kind) }
@@ -3969,8 +4015,8 @@ fn pool_hue(road: vec3f) -> vec3f {
     const ver = SSR.ver;            // goes up with every new input or history texture
     if (!R || c.failVer === ver || SSR.allOff) { SSR.log.dummyBinds++; return c.dummyBG[set]; }
     const makeAll = () => SSR.params.map((b) => [
-      ssrMakeBG(c.layout, R, b, ssrHistViews(0), SSR.probe),
-      ssrMakeBG(c.layout, R, b, ssrHistViews(1), SSR.probe),
+      ...[0, 1].map((par) => ssrMakeBG(c.layout, R, b, ssrHistViews(par), SSR.probe)),
+      ...[0, 1].map((par) => ssrMakeBG(c.layout, R, b, { ...ssrHistViews(par), facing: SSR.dummyHist.facing }, SSR.probe)),     // parts that don't write depth
       ssrMakeBG(c.layout, R, b, SSR.dummyHist),               // passes that aren't the main view
     ]);
     if (c.realVer !== ver) {
@@ -3995,7 +4041,7 @@ fn pool_hue(road: vec3f) -> vec3f {
       c.realBG = makeAll();
       c.realVer = ver;
     }
-    if (c.trust) { SSR.log.realBinds++; return c.realBG[set][useHist ? SSR.parity : 2]; }
+    if (c.trust) { SSR.log.realBinds++; return c.realBG[set][useHist ? SSR.parity + (SSR.solid.has(pipe) ? 0 : 2) : 4]; }
     SSR.log.dummyBinds++;
     return c.dummyBG[set];
   }
@@ -4225,7 +4271,7 @@ struct U2fxShadowV { @builtin(position) pos: vec4f, @location(0) q: vec3f }
     names: new WeakMap(),       // GPUShaderModule -> its label, for the report
     comp: new WeakSet(),        // final picture modules and pipelines reading the maps
     compPipes: new WeakSet(),
-    on: false, off: false, trust: undefined, fresh: true, frame: -1, ver: -1, pass: null, draws: [],
+    on: false, off: false, mine: false, trust: undefined, fresh: true, frame: -1, ver: -1, pass: null, draws: [],
     log: { pipelines: 0, unusable: 0, draws: 0, maps: 0, frames: 0, pictures: 0, missed: 0, state: 'waiting for a car', error: null, vertex: null },
   };
   const smUsed = () => !SM.off && !fx.disabled.has('car-shadows');
@@ -5257,7 +5303,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
   }
   const volWanted = () => volOn() && (CMP.side(1) ?? CMP.sets()[0]).smokeThick > 0;       // smoke
   const mistWanted = () => volOn() && (CMP.side(1) ?? CMP.sets()[0]).rainMist > 0;       // spray in the rain
-  const volOn = () => !VOL.off && !FX.off && !!SM.dev && !CMP.whole('original') && !!SSR.hist && SM.log.pictures > 0 && smUsed();
+  const volOn = () => !VOL.off && !FX.off && !!SM.dev && !CMP.whole('original') && !!SSR.hist && SM.log.pictures > 0 && SM.mine && smUsed();
   // What smoke and spray share: the air and the walk through it
   function volBase(dev, ms) {
     const F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE, V = GPUShaderStage.VERTEX;
@@ -5722,7 +5768,11 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       }
       // Without sun shadows the port has no group 2. An empty layout needs nothing bound, so the port's own bindings stay untouched.
       const layout = padLayout(dev, 'u2fx car+ssr layout', desc.layout, 3, SSR.bgl);
-      return { desc: { ...desc, layout }, kind: 'explicit' };
+      let fragment = desc.fragment;
+      // The game makes a version of the shader for each value of PROJ, only to save it a look at its own table (256 = look there). Ours take
+      // seconds each, and meanwhile the game draws the part its plain way. So one version for all
+      if (fragment.constants?.PROJ !== undefined) fragment = { ...fragment, constants: { ...fragment.constants, PROJ: 256 } };
+      return { desc: { ...desc, layout, fragment }, kind: 'explicit' };
     }
     if (fm && SSR.plainModules.has(fm)) {
       ssrInit(dev);
@@ -5760,10 +5810,15 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     SSR.layoutTags.set(l, { label: prev?.label ?? label, binds: new Map([...(prev?.binds ?? []), ...binds]) });
   }
   function ssrPostPipeline(pipe, info, dev, desc) {
-    if (dev) { cmpNote(pipe, dev, desc, info.late); try { fxNote(dev, desc, pipe); } catch { /* ignore */ } }
+    if (dev) {
+      cmpNote(pipe, dev, desc, info.late);
+      const rec = info.late && !LATE.on ? CMP.recs.get(pipe) : null;
+      if (rec) lateWant(rec);
+      try { fxNote(dev, desc, pipe); } catch { /* ignore */ }
+    }
     if (info.comp) SM.compPipes.add(pipe);
     if (info.kind === 'explicit' || (info.kind === 'plain' && desc.layout !== 'auto')) { try { smCarPipe(dev, desc, pipe); } catch (err) { console.error('[u2fx] shadow pipeline', err); } }
-    if (info.kind === 'auto' || info.kind === 'explicit') { SSR.carPipes.set(pipe, info.kind); SSR.log.carPipelines++; }
+    if (info.kind === 'auto' || info.kind === 'explicit') { SSR.carPipes.set(pipe, info.kind); SSR.log.carPipelines++; if (desc?.depthStencil?.depthWriteEnabled && /^less/.test(desc.depthStencil.depthCompare ?? '')) SSR.solid.add(pipe); }
     if (info.kind === 'plain') { SSR.carPipes.set(pipe, 'plain'); SSR.log.plainPipelines++; }
     if (info.kind === 'tap') {
       if (info.layout === 'auto') {
@@ -5872,6 +5927,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       const v = desc?.colorAttachments?.[0]?.view;
       const sz = v && (viewSize.get(v) ?? (typeof v.width === 'number' ? [v.width, v.height] : null));
       if (sz) passInfo.set(pass, { w: sz[0], h: sz[1], seen: false, main: false });
+      if (sz && desc.depthStencilAttachment?.depthLoadOp === 'clear' && SSR.hist && sz[0] === SSR.hist.w && sz[1] === SSR.hist.h) SSR.cuts++;
       if (SM.dev && smUsed() && sz && SSR.hist && sz[0] === SSR.hist.w && sz[1] === SSR.hist.h) smWatch(pass, this);
     } catch { /* ignore */ }
     return pass;
@@ -6015,6 +6071,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
         if (at) at.final = true;
         if (real) { slot = 2; group = (n) => SM.readBg[n]; }
         SM.log.pictures++;
+        SM.mine = !!real;                                  // our 3D smoke is drawn by our final picture: without it the game keeps its own smoke (hamilton-junior)
         if (SPEED.on) speedTick();
         if (SM.fresh && SM.trust) SM.log.missed++;         // a picture without a new map: the last one is used
         SM.fresh = true;
@@ -6032,10 +6089,11 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
             at.seen = true;
             ssrNoteSize(at.w, at.h);
             at.main = !!SSR.hist && at.w === SSR.hist.w && at.h === SSR.hist.h;
-            if (at.main && SSR.fresh) { SSR.fresh = false; gameFrame(); }
+            if (at.main && SSR.fresh) { SSR.fresh = false; SSR.cutAt = SSR.cuts; gameFrame(); }
+            at.again = SSR.cuts !== SSR.cutAt;             // another view in the same picture: what's noted per pixel is from the first one
           }
         } catch (err) { console.error('[u2fx] frame setup failed', err); }
-        if (kind !== 'plain' && real) { slot = 3; group = (n) => ssrBindGroup(pipe, kind, !SSR.histOff && !!at?.main && !at.final, n); }
+        if (kind !== 'plain' && real) { slot = 3; group = (n) => ssrBindGroup(pipe, kind, !SSR.histOff && !!at?.main && !at.again && !at.final, n); }
       }
       try {
         if (group) this.setBindGroup(slot, group(set));
@@ -6250,11 +6308,11 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       newDesc = desc;
     }
 
-    const late = LATE.on && newDesc !== desc;
+    const kind = carLabel(desc?.label, desc?.code ?? '');
+    const late = newDesc !== desc && (LATE.on || kind === 'ps_274_vis');
     const mod = origCreateShaderModule.call(this, late ? desc : newDesc);
     if (late) LATE.text.set(mod, { desc: newDesc, tag, mod: null });
     loadMark('shader');
-    const kind = carLabel(desc?.label, desc?.code ?? '');
     if (newDesc !== desc) CMP.code.set(mod, { label: String(desc.label ?? ''), code: desc.code });
     if (/^vs_\d+/.test(desc?.label ?? '')) SM.vsCode.set(mod, desc.code);
     if (/^(ps_|ff)/.test(desc?.label ?? '')) FX.code.set(mod, oneTarget(desc.code));
@@ -6277,7 +6335,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     return mod;
   };
 
-  console.log('[u2fx] v0.76 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.79 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
   BOOT.ok = true;
   };
   try { start(); } catch (err) {
