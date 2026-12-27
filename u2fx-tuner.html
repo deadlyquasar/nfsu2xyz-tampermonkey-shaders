@@ -7,7 +7,7 @@
   "manifestVersion": 1,
   "id": "u2fx.tuner",
   "name": "U2FX Tuner",
-  "version": "0.64.0",
+  "version": "0.76",
   "layer": "dock",
   "feeds": ["car"],
   "rateHz": 1,
@@ -29,10 +29,10 @@
     min-height: 100vh;
     padding: 10px 10px 40px;
   }
-  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   h1 { font-size: 14px; margin: 0; letter-spacing: 0.04em; }
-  #status { font-size: 11px; color: #8a93a6; }
-  #status.ok { color: #6fd3a0; }
+  #fps { font-variant-numeric: tabular-nums; color: #cfd6e6; }
+  #status { font-size: 11px; color: #8a93a6; margin: 2px 0 8px; }
   #status.bad { color: #ff8a7a; }
   .row-btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
   button {
@@ -40,63 +40,108 @@
     background: #232837; border: 1px solid #343b50; border-radius: 4px; padding: 4px 8px;
   }
   button:hover { background: #2d3446; }
-  details { border-top: 1px solid rgba(255, 255, 255, 0.07); padding: 4px 0; }
-  summary { cursor: pointer; font-weight: 600; padding: 4px 0; color: #cfd6e6; }
-  .ctl { display: grid; grid-template-columns: 1fr 56px; gap: 2px 6px; align-items: center; margin: 5px 0; }
-  .ctl label { color: #aeb6c8; grid-column: 1 / -1; display: flex; justify-content: space-between; }
-  .ctl .changed { color: #ffd479; }
-  input[type=range] { width: 100%; accent-color: #5aa9ff; grid-column: 1; }
-  input[type=number] {
-    width: 56px; font: inherit; color: inherit; background: #1a1e29;
-    border: 1px solid #343b50; border-radius: 3px; padding: 1px 3px;
-  }
-  select { font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; width: 100%; }
-  .chk { display: flex; align-items: center; gap: 6px; margin: 5px 0; color: #aeb6c8; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  :focus-visible { outline: 2px solid #5aa9ff; outline-offset: 1px; }
   .seg { display: flex; margin: 6px 0; }
   .seg button { flex: 1; border-radius: 0; margin-left: -1px; }
   .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
   .seg button:last-child { border-radius: 0 4px 4px 0; }
   .seg button.on { background: #2b5f9e; border-color: #5aa9ff; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  .hint { color: #7d8597; font-size: 11px; margin: 4px 0; }
+  #tabs { display: flex; margin: 12px 0 8px; border-bottom: 1px solid #343b50; }
+  #tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px 4px; color: #aeb6c8; font-weight: 600; }
+  #tabs button[aria-selected=true] { color: #fff; border-bottom-color: #5aa9ff; }
+  [hidden] { display: none !important; }
+  [inert] { opacity: 0.5; }
+  .sw { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; align-items: center; padding: 7px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); cursor: pointer; }
+  .sw b { font-weight: 600; color: #e8eaf0; }
+  .sw small { color: #98a1b5; font-size: 11px; grid-column: 1; }
+  .sw .cost { color: #ffd479; display: block; }
+  .sw input {
+    appearance: none; grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 18px; margin: 0; border-radius: 9px; cursor: pointer;
+    background: #343b50; position: relative; transition: background 0.12s;
+  }
+  .sw input::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #e8eaf0; transition: transform 0.12s; }
+  .sw input:checked { background: #3b82d0; }
+  .sw input:checked::after { transform: translateX(14px); }
+  #place { margin: 0 0 6px 2px; padding: 0 0 4px 9px; border: 0; border-left: 2px solid #2a3042; }
+  details { border-top: 1px solid rgba(255, 255, 255, 0.07); padding: 3px 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 5px 0; color: #dfe4f0; }
+  summary small { font-weight: 400; color: #98a1b5; margin-left: 6px; }
+  details details { border: 0; margin-left: 2px; padding: 0 0 0 9px; border-left: 2px solid #2a3042; }
+  details details summary { font-weight: 400; color: #aeb6c8; }
+  .ctl { display: grid; grid-template-columns: 1fr 56px; gap: 2px 6px; align-items: center; margin: 6px 0; }
+  .ctl .head, .chk { display: flex; align-items: center; gap: 6px; color: #b9c1d3; }
+  .ctl .head { grid-column: 1 / -1; justify-content: space-between; }
+  .chk { margin: 6px 0; }
+  .chk label { display: flex; align-items: center; gap: 6px; flex: 1; }
+  .changed { color: #ffd479; }
+  .undo { background: none; border: 0; padding: 0 3px; line-height: 1; color: #ffd479; visibility: hidden; }
+  .undo.show { visibility: visible; }
+  input[type=range] { width: 100%; min-width: 0; margin: 0; accent-color: #5aa9ff; }
+  input[type=number] { width: 56px; font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; padding: 1px 3px; }
+  select { font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; width: 100%; grid-column: 1 / -1; padding: 2px; }
+  .wide { grid-column: 1 / -1; }
+  .hint { color: #98a1b5; font-size: 11px; margin: 4px 0; }
+  .warn { color: #ffd479; }
   .patch { display: flex; align-items: center; gap: 6px; margin: 4px 0; color: #aeb6c8; }
-  .patch small { color: #6f778a; }
+  .patch small { color: #8a93a6; }
 </style>
 </head>
 <body>
 <div id="panel" data-widget-interactive>
   <header>
-    <h1>U2FX TUNER</h1>
-    <span id="status">connecting…</span>
+    <h1>U2FX</h1>
+    <span id="fps" title="Pictures per second, measured over the last moments"></span>
   </header>
-  <div id="carline" class="hint">car: waiting for car info…</div>
-  <div class="row-btns">
-    <button id="wash">Wash car</button>
-    <button id="export" title="Prints the current values to the browser console as a block you can paste into the script">Export</button>
-    <button id="report" title="Downloads u2fx-report.json with a copy of the cubemap. Keep your car on screen and the camera still.">Save report</button>
-    <button id="lightlog" title="Downloads the last 30 seconds of light readings as u2fx-lightlog.json. Click it right after you see a flicker.">Save light log (last 30 s)</button>
-    <button id="reset">Reset all</button>
-  </div>
-  <details open>
-    <summary>Compare</summary>
-    <div class="ctl"><label for="cmpWith">Compare my tweaks with</label>
-      <select id="cmpWith" style="grid-column: 1 / -1"><option value="original">The original game (everything off)</option><option value="preset">My saved preset</option></select>
-    </div>
-    <div class="seg" id="cmpMode"><button data-mode="0">My tweaks</button><button data-mode="1">Original</button><button data-mode="2">Split screen</button></div>
-    <div class="ctl" id="cmpAtRow"><label for="cmpAt">Split position</label><input id="cmpAt" type="range" min="0.05" max="0.95" step="0.01" value="0.5" style="grid-column: 1 / -1"></div>
+  <div id="status">connecting…</div>
+  <div id="main">
+    <div class="seg" id="cmpMode"><button data-mode="0">My look</button><button data-mode="1">Original</button><button data-mode="2">Split screen</button></div>
+    <div class="ctl" id="cmpAtRow"><div class="head"><label for="cmpAt">Where the screen is split</label></div><input id="cmpAt" class="wide" type="range" min="0.05" max="0.95" step="0.01" value="0.5"></div>
     <div id="cmpHint" class="hint"></div>
-    <div class="row-btns">
-      <button id="presetSave" title="Remembers all current slider values. Replaces the preset saved before.">Save preset</button>
-      <button id="presetLoad" title="Sets every slider back to the saved preset">Go back to preset</button>
+    <div id="tabs" role="tablist">
+      <button role="tab" id="tab-basics" aria-controls="basics">Basics</button>
+      <button role="tab" id="tab-look" aria-controls="look">Change the look</button>
     </div>
-    <div id="presetHint" class="hint"></div>
-  </details>
-  <div id="groups"></div>
-  <details>
-    <summary>Shader patches (need reload)</summary>
-    <div id="patches" class="hint">waiting for userscript…</div>
-    <div class="row-btns"><button id="reload">Reload page</button></div>
-  </details>
+
+    <div id="basics" role="tabpanel" aria-labelledby="tab-basics">
+      <div class="hint">Switch off what your computer struggles with. Your settings under "Change the look" are kept.</div>
+      <div id="switches"></div>
+      <div id="quality"></div>
+      <div class="row-btns"><button id="speed" title="Switches everything you have on off for a moment, one at a time, and measures the game's speed">Find out what slows my game down</button></div>
+      <div id="speedHint" class="hint">Takes about 50 seconds. Park somewhere busy and keep the camera still.</div>
+      <details>
+        <summary>Help and problem reports</summary>
+        <div class="row-btns">
+          <button id="report" title="Downloads u2fx-report.json with a copy of the reflections. Keep your car on screen and the camera still.">Save report</button>
+          <button id="lightlog" title="Downloads the last 30 seconds of light readings as u2fx-lightlog.json. Click it right after you see a flicker.">Save light log (last 30 s)</button>
+          <button id="export" title="Prints the current values to the browser console as a block you can paste into the script">Print settings to console</button>
+        </div>
+        <div id="debug"></div>
+        <details>
+          <summary>Shader patches (need a reload)</summary>
+          <div id="patches" class="hint">waiting for the script…</div>
+          <div class="row-btns"><button id="reload">Reload page</button></div>
+        </details>
+      </details>
+    </div>
+
+    <div id="look" role="tabpanel" aria-labelledby="tab-look">
+      <div class="hint">Yellow = changed from the standard look. ↺ puts it back.</div>
+      <div id="groups"></div>
+      <details>
+        <summary>My preset and reset</summary>
+        <div class="row-btns">
+          <button id="presetSave" title="Remembers all current settings. Replaces the preset saved before.">Save as my preset</button>
+          <button id="presetLoad" title="Sets everything back to the saved preset">Go back to my preset</button>
+        </div>
+        <div id="presetHint" class="hint"></div>
+        <div class="ctl"><div class="head"><label for="cmpWith">Buttons at the top compare with</label></div>
+          <select id="cmpWith"><option value="original">The original game (everything off)</option><option value="preset">My preset</option></select>
+        </div>
+        <div class="row-btns"><button id="reset">Reset everything</button></div>
+      </details>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -105,174 +150,233 @@
   const W = window.nfsu2Widget;
 
   // [key, label, min, max, step] | [key, label, 'bool'] | [key, label, 'select', [[value, text], ...]]
-  const GROUPS = [
-    ['Reflections', [
-      ['reflGain', 'Reflection brightness', 0, 8, 0.05],
-      ['cubeGain', 'Cubemap amount', 0, 2, 0.01],
-      ['stockRefl', 'Original 2004 reflection', 0, 1, 0.01],
-      ['horizon', 'Ground in downward reflections', 0, 1, 0.01],
-    ]],
-    ['Screen-space reflections', [
-      ['enabled', 'SSR on', 'bool'],
-      ['strength', 'Confidence boost', 0, 3, 0.05],
-      ['gain', 'SSR brightness vs cubemap', 0, 3, 0.05],
-      ['lod', 'Blur (mip)', 0, 4, 0.05],
-      ['jitter', 'Ray noise', 0, 1, 0.01],
-      ['steps', 'Ray steps', 4, 48, 1],
-      ['maxDist', 'Ray length (m)', 5, 80, 1],
-      ['thickness', 'Depth thickness (m)', 0.05, 2, 0.05],
-      ['startOffset', 'Start offset (m)', 0, 1, 0.01],
-      ['maxCamDist', 'Max car distance (m)', 10, 150, 1],
-      ['cap', 'Brightness clamp', 1, 20, 0.5],
-    ]],
-    ['Taillights (saved per car)', [
-      ['lampMode', 'Emitters', 'select', [[1, 'Placed bulbs (incandescent)'], [0, 'Emitter grid']]],
-      ['lampFx', 'Depth effect strength', 0, 2, 0.05],
-      ['tailLevel', 'Parking light brightness', 0, 2, 0.05],
-      ['brakeLevel', 'Brake light brightness', 0, 3, 0.05],
-      ['lampDepth', 'Emitter depth behind lens (m)', 0, 0.12, 0.001],
-      ['lampCell', 'Grid spacing (m, grid mode)', 0.005, 0.15, 0.001],
-      ['lampStructure', 'Emitter visibility', 0, 1, 0.01],
-      ['lampAim', 'Rearward aim (falloff at angle)', 0.1, 8, 0.1],
-      ['lampHeat', 'Hot core colour shift', 0, 1.5, 0.05],
-      ['lensRefl', 'Lens reflections', 0, 3, 0.05],
-      ['lensF0', 'Lens face-on reflectivity', 0, 0.3, 0.005],
-      ['lensHL', 'Lens light highlights', 0, 3, 0.05],
-      ['lensBlur', 'Lens reflection blur', 0, 4, 0.05],
-    ]],
-    ['Bulbs (saved per car · Debug: bulb outlines)', [
-      ['bulbCount', 'Bulbs per side', 1, 10, 1],
-      ['bulbScope', 'Apply bulbs to', 'select', [[0, 'My car only'], [1, 'All cars']]],
-      ['bulbGlow', 'Glow around filament', 0, 3, 0.05],
-      ['grooves', 'Lens grooves', 'select', [[1, 'Vertical (shimmer moving left/right)'], [2, 'Horizontal (shimmer moving up/down)'], [0, 'Off']]],
-      ['grooveProfile', 'Groove profile', 'select', [[0, 'Cylindrical flutes (smooth)'], [1, 'Prism facets (stepped)']]],
-      ['groovePeriod', 'Groove width (m)', 0.001, 0.03, 0.0005],
-      ['grooveStrength', 'Groove bend strength', 0, 1.5, 0.01],
-      ...Array.from({ length: 10 }, (_, i) => [
-        [`bulb${i}y`, `Bulb ${i + 1}: across (m from centre)`, 0, 1.1, 0.005],
-        [`bulb${i}z`, `Bulb ${i + 1}: height (m)`, -0.6, 1.6, 0.005],
-        [`bulb${i}r`, `Bulb ${i + 1}: size (m)`, 0.005, 0.15, 0.001],
-        [`bulb${i}i`, `Bulb ${i + 1}: brightness`, 0, 3, 0.05],
-      ]).flat(),
-    ]],
-    ['Light on the paint', [
-      ['sceneLight', 'Follow the surroundings (0 = game default)', 0, 1, 0.01],
-      ['sceneRef', 'Surroundings needed for full brightness', 0.02, 0.6, 0.01],
-      ['sceneRoad', 'How much the road counts', 0, 1, 0.01],
-      ['sceneEase', 'Time to follow the surroundings (s)', 0.05, 5, 0.05],
-      ['roadEase', 'Time to follow the road (s)', 0.05, 10, 0.05],
-      ['sceneMin', 'Darkest it can get', 0, 1, 0.01],
-      ['lampLight', 'Streetlamps & headlights on paint', 0, 3, 0.05],
-      ['lampTint', 'Colored lamps & shop lights tint the paint', 0, 1, 0.01],
-      ['glowLight', 'Glow of signs & windows on your paint', 0, 15, 0.1],
-      ['otherCars', 'Other cars get their own light (0 = share yours)', 0, 1, 1],
-      ['otherEase', 'Time for other cars to follow (s)', 0.05, 10, 0.05],
-    ]],
-    ['Shadows & glow', [
-      ['selfShade', 'Cars shade themselves (under spoilers)', 0, 1, 0.01],
-      ['glowWorld', 'Glow of bright things on the scene', 0, 4, 0.05],
-      ['lampShadows', 'From streetlamps', 0, 1, 0.01],
-      ['headShadows', 'From headlights', 0, 1, 0.01],
-      ['lampReach', 'How far a lamp still casts one', 0.5, 3, 0.05],
-      ['lampHold', 'Keep a passed lamp for (s)', 0, 6, 0.1],
-      ['lampFade', 'Then fade its shadow over (s)', 0.1, 6, 0.1],
-      ['shadowFill', 'Light that fills shadows in', 0.02, 0.6, 0.01],
-    ]],
-    ['Position-aware cubemap', [
-      ['parallax', 'Correction strength', 0, 1, 0.01],
-      ['proxyRadius', 'Distance to buildings (m)', 3, 60, 0.5],
-      ['groundDrop', 'Road below car centre (m), this effect only', 0.2, 2, 0.05],
-      ['proxyCenter', 'Captured at', 'select', [[0, 'Your car'], [1, 'Camera']]],
-    ]],
-    ['Reflection history', [
-      ['history', 'History on', 'bool'],
-      ['histMemory', 'Linger after SSR loses it (s, less in motion)', 0, 2, 0.05],
-      ['histBlend', 'New-frame weight (lower = smoother)', 0.05, 1, 0.01],
-      ['histTol', 'Match tolerance (m)', 0.005, 0.2, 0.005],
-    ]],
-    ['Light scatter', [
-      ['scatter', 'Halo on SSR', 0, 3, 0.05],
-      ['cubeScatter', 'Halo on cubemap', 0, 3, 0.05],
-      ['scatterThresh', 'Brightness threshold', 0, 3, 0.05],
-      ['scatterLod', 'Halo width', 0.5, 5, 0.1],
-    ]],
-    ['Highlights from lights', [
-      ['highlights', 'Strength', 0, 5, 0.05],
-      ['hlShine', 'Sharpness', 40, 2000, 10],
-      ['hlLamps', 'Streetlamps', 'bool'],
-      ['hlBeams', 'Headlight beams', 'bool'],
-    ]],
-    ['Smoke and neon', [
-      ['smokeHide', 'Smoke hides what is behind it', 0, 1, 0.01],
-      ['smokeThick', '3D smoke, thickness (0 = the game\'s flat cards)', 0, 5, 0.05],
-      ['smokeGray', 'How gray the smoke is', 0, 1, 0.05],
-      ['rainMist', 'Rain spray, amount', 0, 3, 0.05],
-      ['sprayFade', 'Rain spray, time to fade (s)', 0.1, 6, 0.05],
-      ['sprayWhite', 'Rain spray, how white where it is thick', 0, 2, 0.05],
-      ['smokeFade', 'Smoke, time to fade (s)', 0.2, 15, 0.1],
-      ['smokeSpread', 'Smoke spreads out', 0, 4, 0.05],
-      ['smokeRise', 'Smoke rises', 0, 4, 0.05],
-      ['smokePush', 'Dragged along by cars', 0, 3, 0.05],
-      ['smokeWisps', 'Wisps in 3D smoke', 0, 1, 0.05],
-      ['smokeLight', 'Lights color the smoke', 0, 4, 0.05],
-    ]],
-    ['Ground bounce', [
-      ['bounce', 'Strength', 0, 4, 0.05],
-      ['bounceSoft', 'Blur', 0.25, 4, 0.05],
-      ['bounceWide', 'How far the road counts', 0.3, 3, 0.05],
-      ['neonBounce', 'Neon thrown back up by the road', 0, 4, 0.05],
-    ]],
-    ['Base-coat under-layer', [
-      ['under', 'Strength', 0, 4, 0.05],
-      ['underDepth', 'Depth below the paint (m)', 0, 1, 0.01],
-      ['underLod', 'Blur', 0, 6, 0.1],
-    ]],
-    ['Panel waves & orange peel', [
-      ['wave', 'Panel waviness', 0, 0.1, 0.001],
-      ['waveFreq', 'Waves per metre', 0.1, 5, 0.05],
-      ['peel', 'Orange peel', 0, 0.03, 0.0005],
-      ['peelFreq', 'Peel bumps per metre', 10, 200, 1],
-      ['peelBlur', 'Peel blur when too fine to see', 0, 400, 5],
-      ['peelFade', 'Peel visible distance', 0.2, 4, 0.05],
-      ['shineWarp', 'Custom Shine ripple', 0, 3, 0.05],
-      ['flakeGain', 'Metallic flake sparkle', 0, 3, 0.05],
-      ['flakeDist', 'Flake visible distance', 0.2, 5, 0.05],
-    ]],
-    ['Dust & grime', [
-      ['dirt', 'Amount', 0, 1, 0.01],
-      ['dirtBuild', 'Minutes to build up (0 = now)', 0, 120, 1],
-      ['dirtHeight', 'Dirt line height (m)', -1.5, 1.5, 0.01],
-      ['dirtScale', 'Splotch scale', 0.5, 10, 0.1],
-      ['dirtRear', 'Extra at rear', 0, 3, 0.05],
-    ]],
-    ['Rain on the car', [
-      ['dropsMode', 'Droplets', 'select', [[1, 'Individual, animated'], [0, "Game's own beads"]]],
-      ['dropsSize', 'Droplet size', 0.3, 4, 0.05],
-      ['dropsDensity', 'How many droplets', 0, 2, 0.05],
-      ['dropsLens', 'Lens look (dark rim, bright crescent)', 0, 3, 0.05],
-      ['dropsRefl', 'Droplet reflections and sparkle', 0, 5, 0.05],
-      ['dropsRun', 'Running drops', 0, 2, 0.05],
-      ['dropsRunSpeed', 'Running drop speed', 0, 3, 0.05],
-      ['dropsWind', 'Wind from driving (0 = straight down)', 0, 3, 0.05],
-      ['dropsFar', 'Grow with distance to stay visible', 0, 4, 0.1],
-      ['dropsDist', 'Visible distance', 0.5, 4, 0.1],
-      ['dropsGlass', 'Droplets on windows', 0, 1, 0.01],
-      ['dropsDry', 'Droplets when dry', 0, 1, 0.01],
-      ['dropGain', 'Wet film shine (whole panel)', 0, 10, 0.1],
-    ]],
-    ['Debug', [
-      ['debug', 'View', 'select', [
-        [0, 'Off'], [18, 'Only screen-space reflections'], [19, 'Only shadows'], [1, 'SSR hit / miss'], [2, 'Patched shader (magenta)'], [3, 'Depth check'],
-        [4, 'Dirt mask'], [5, 'Under-layer ×4'], [6, 'Under-layer source'], [7, 'Highlights only'], [8, 'Bounce only'], [9, 'History use'], [10, 'Cubemap direction check (green = agree)'], [15, 'Cubemap reflection only'], [16, 'Cubemap see-through (should match the background)'], [17, 'Light on the paint (mid grey = game default)'], [11, 'Taillight structure'], [12, 'Bulb outlines (over lights)'], [13, 'Rain droplets only'], [14, 'Speed (blue 0, green 50, yellow 100, red 150+ km/h)'],
+  // Per category: name, the switches in Basics it depends on, the settings most people want, then the finer ones by topic
+  const LOOK = [
+    { name: 'Reflections', needs: ['onReflect'], items: [
+      ['reflGain', 'Brightness of all reflections', 0, 8, 0.05],
+      ['gain', 'Brightness of live reflections', 0, 3, 0.05],
+      ['lod', 'Blur', 0, 4, 0.05],
+      ['under', 'Second, deeper reflection in the paint', 0, 4, 0.05],
+    ], more: [
+      ['Live reflections (what is on screen)', [
+        ['enabled', 'Live reflections', 'bool'],
+        ['strength', 'How fully they replace the surroundings', 0, 3, 0.05],
+        ['steps', 'Ray steps', 4, 48, 1],
+        ['maxDist', 'Ray length (m)', 5, 80, 1],
+        ['thickness', 'Depth thickness (m)', 0.05, 2, 0.05],
+        ['startOffset', 'Start offset (m)', 0, 1, 0.01],
+        ['maxCamDist', 'Max car distance (m)', 10, 150, 1],
+        ['jitter', 'Ray noise', 0, 1, 0.01],
+        ['cap', 'Brightness clamp', 1, 20, 0.5],
       ]],
-    ]],
+      ['Reflected surroundings', [
+        ['cubeGain', 'Brightness of the surroundings', 0, 2, 0.01],
+        ['stockRefl', 'Original 2004 reflection', 0, 1, 0.01],
+        ['parallax', 'Lines up with nearby buildings', 0, 1, 0.01],
+        ['proxyRadius', 'Distance to buildings (m)', 3, 60, 0.5],
+        ['groundDrop', 'Road below car centre (m), this effect only', 0.2, 2, 0.05],
+        ['proxyCenter', 'Captured at', 'select', [[0, 'Your car'], [1, 'Camera']]],
+      ]],
+      ['Calmer reflections over time', [
+        ['history', 'Smooth over time', 'bool'],
+        ['histMemory', 'Linger after SSR loses it (s, less in motion)', 0, 2, 0.05],
+        ['histBlend', 'New-frame weight (lower = smoother)', 0.05, 1, 0.01],
+        ['histTol', 'Match tolerance (m)', 0.005, 0.2, 0.005],
+      ]],
+      ['Halo around bright reflections', [
+        ['scatter', 'Halo on live reflections', 0, 3, 0.05],
+        ['cubeScatter', 'Halo on the surroundings', 0, 3, 0.05],
+        ['scatterThresh', 'Brightness threshold', 0, 3, 0.05],
+        ['scatterLod', 'Halo width', 0.5, 5, 0.1],
+      ]],
+      ['Deeper reflection', [
+        ['underDepth', 'Depth below the paint (m)', 0, 1, 0.01],
+        ['underLod', 'Blur', 0, 6, 0.1],
+      ]],
+    ] },
+    { name: 'Paint and body edges', needs: ['onEdges'], items: [
+      ['paintFix', 'Gloss on bodies the game marks as unpainted', 'select', [[0, 'Off'], [1, 'Car bodies'], [2, 'Everything (also signs, interior)']]],
+      ['flakeGain', 'Metallic sparkle', 0, 3, 0.05],
+      ['wave', 'Panel waviness', 0, 0.1, 0.001],
+      ['peel', 'Orange peel', 0, 0.03, 0.0005],
+      ['edgeShine', 'Highlight on body edges', 0, 5, 0.05],
+      ['edgeWidth', 'Roundness of body edges (mm)', 0, 40, 1],
+    ], more: [
+      ['Waves, orange peel and sparkle', [
+        ['waveFreq', 'Waves per metre', 0.1, 5, 0.05],
+        ['peelFreq', 'Peel bumps per metre', 10, 200, 1],
+        ['peelBlur', 'Peel blur when too fine to see', 0, 400, 5],
+        ['peelFade', 'Peel visible distance', 0.2, 4, 0.05],
+        ['shineWarp', 'Custom Shine ripple', 0, 3, 0.05],
+        ['flakeDist', 'Flake visible distance', 0.2, 5, 0.05],
+      ]],
+      ['Body edges', [
+        ['edgeFade', 'How fast it fades with angle', 1, 60, 1],
+        ['edgeSoft', 'Soften the crease', 0, 1, 0.05],
+      ]],
+    ] },
+    { name: 'Lighting', needs: ['onLight','onBounce'], items: [
+      ['sceneLight', 'Paint follows the surroundings (0 = as the game)', 0, 1, 0.01],
+      ['lampLight', 'Streetlamps and headlights on paint', 0, 3, 0.05],
+      ['glowLight', 'Signs and windows on your paint', 0, 15, 0.1],
+      ['highlights', 'Sparkling highlights from lamps', 0, 5, 0.05],
+      ['bounce', 'Light from the road', 0, 4, 0.05],
+      ['neonBounce', 'Neon thrown back up by the road', 0, 4, 0.05],
+      ['glowWorld', 'Glow of bright things (1 = as the game)', 0, 4, 0.05],
+    ], more: [
+      ['Following the surroundings', [
+        ['sceneRef', 'Surroundings needed for full brightness', 0.02, 0.6, 0.01],
+        ['sceneRoad', 'How much the road counts', 0, 1, 0.01],
+        ['sceneMin', 'Darkest it can get', 0, 1, 0.01],
+        ['lampTint', 'Colored lamps & shop lights tint the paint', 0, 1, 0.01],
+        ['sceneEase', 'Time to follow the surroundings (s)', 0.05, 5, 0.05],
+        ['roadEase', 'Time to follow the road (s)', 0.05, 10, 0.05],
+        ['otherCars', 'Other cars get their own light', 0, 1, 1],
+        ['otherEase', 'Time for other cars to follow (s)', 0.05, 10, 0.05],
+      ]],
+      ['Highlights from lamps', [
+        ['hlShine', 'Sharpness', 40, 2000, 10],
+        ['hlLamps', 'Streetlamps', 'bool'],
+        ['hlBeams', 'Headlight beams', 'bool'],
+      ]],
+      ['Light from the road', [
+        ['horizon', 'Ground in downward reflections', 0, 1, 0.01],
+        ['bounceSoft', 'Blur', 0.25, 4, 0.05],
+        ['bounceWide', 'How far the road counts', 0.3, 3, 0.05],
+      ]],
+    ] },
+    { name: 'Shadows', needs: ['onShadow'], items: [
+      ['selfShade', 'Cars shade themselves (under spoilers)', 0, 1, 0.01],
+      ['lampShadows', 'Shadows from streetlamps', 0, 1, 0.01],
+      ['headShadows', 'Shadows from headlights', 0, 1, 0.01],
+      ['shadowFill', 'Light that fills shadows in', 0.02, 0.6, 0.01],
+    ], more: [
+      ['Finer shadow settings', [
+        ['selfAway', 'Shade on panels facing away from the lamp', 0, 1, 0.01],
+        ['lampReach', 'How far a lamp still casts one', 0.5, 3, 0.05],
+        ['lampHold', 'Keep a passed lamp for (s)', 0, 6, 0.1],
+        ['lampFade', 'Then fade its shadow over (s)', 0.1, 6, 0.1],
+      ]],
+    ] },
+    { name: 'Taillights (saved per car)', needs: ['onTail'], items: [
+      ['tailLevel', 'Parking lights', 0, 2, 0.05],
+      ['brakeLevel', 'Brake lights', 0, 3, 0.05],
+      ['lampFx', 'Depth behind the lens', 0, 2, 0.05],
+      ['lensRefl', 'Reflections on the lens', 0, 3, 0.05],
+      ['lensHL', 'Highlights on the lens', 0, 3, 0.05],
+    ], more: [
+      ['Lens and light', [
+        ['bulbGlow', 'Glow around the bulbs', 0, 3, 0.05],
+        ['bulbScope', 'Placed bulbs on', 'select', [[0, 'My car only'], [1, 'All cars']]],
+        ['lampMode', 'Emitters', 'select', [[1, 'Placed bulbs (incandescent)'], [0, 'Emitter grid']]],
+        ['lampDepth', 'Emitter depth behind lens (m)', 0, 0.12, 0.001],
+        ['lampCell', 'Grid spacing (m, grid mode)', 0.005, 0.15, 0.001],
+        ['lampStructure', 'Emitter visibility', 0, 1, 0.01],
+        ['lampAim', 'Rearward aim (falloff at angle)', 0.1, 8, 0.1],
+        ['lampHeat', 'Hot core colour shift', 0, 1.5, 0.05],
+        ['lensF0', 'Lens face-on reflectivity', 0, 0.3, 0.005],
+        ['lensBlur', 'Lens reflection blur', 0, 4, 0.05],
+      ]],
+      ['Lens grooves', [
+        ['grooves', 'Lens grooves', 'select', [[1, 'Vertical (shimmer moving left/right)'], [2, 'Horizontal (shimmer moving up/down)'], [0, 'Off']]],
+        ['grooveProfile', 'Groove profile', 'select', [[0, 'Cylindrical flutes (smooth)'], [1, 'Prism facets (stepped)']]],
+        ['groovePeriod', 'Groove width (m)', 0.001, 0.03, 0.0005],
+        ['grooveStrength', 'Groove bend strength', 0, 1.5, 0.01],
+      ]],
+    ] },
+    { name: 'Smoke and spray', needs: ['onSmoke','onSmokeLight'], items: [
+      ['smokeThick', 'Tire smoke, thickness', 0, 5, 0.05],
+      ['smokeGray', 'Tire smoke, how gray', 0, 1, 0.05],
+      ['smokeFade', 'Tire smoke, time to fade (s)', 0.2, 15, 0.1],
+      ['rainMist', 'Rain spray, amount', 0, 3, 0.05],
+      ['nosThick', 'Nitrous, thickness', 0, 2, 0.05],
+      ['smokeLight', 'Lights color the smoke', 0, 4, 0.05],
+    ], more: [
+      ['Tire smoke', [
+        ['smokeTrail', 'Drift smoke, thickness of the trail (0 = the game\'s separate puffs)', 0, 3, 0.05],
+        ['smokeJet', 'Burnout: smoke blown out behind the car', 0, 2, 0.05],
+        ['smokeCloud', 'Burnout: thin cloud around the car', 0, 3, 0.05],
+        ['smokeWisps', 'Wisps in 3D smoke', 0, 1, 0.05],
+        ['smokeSpread', 'Smoke spreads out', 0, 4, 0.05],
+        ['smokeRise', 'Smoke rises', 0, 4, 0.05],
+        ['smokePush', 'Dragged along by cars', 0, 3, 0.05],
+        ['smokeHide', 'Smoke hides what is behind it', 0, 1, 0.01],
+      ]],
+      ['Rain spray and nitrous', [
+        ['sprayFade', 'Rain spray, time to fade (s)', 0.1, 6, 0.05],
+        ['sprayWhite', 'Rain spray, how white where it is thick', 0, 2, 0.05],
+        ['nosFade', 'Nitrous, time to fade (s)', 0.05, 4, 0.05],
+      ]],
+    ] },
+    { name: 'Rain on the car', needs: ['onDrops'], items: [
+      ['dropsSize', 'Droplet size', 0.3, 4, 0.05],
+      ['dropsDensity', 'How many drops', 0, 2, 0.05],
+      ['dropsRun', 'How many run down', 0, 2, 0.05],
+      ['dropsRunSpeed', 'Speed of running drops', 0, 3, 0.05],
+      ['dropGain', 'Shine of the wet car', 0, 10, 0.1],
+    ], more: [
+      ['Finer drop settings', [
+        ['dropsMode', 'Droplets', 'select', [[1, 'Individual, animated'], [0, 'Game\'s own beads']]],
+        ['dropsLens', 'Lens look (dark rim, bright crescent)', 0, 3, 0.05],
+        ['dropsRefl', 'Droplet reflections and sparkle', 0, 5, 0.05],
+        ['dropsWind', 'Wind from driving (0 = straight down)', 0, 3, 0.05],
+        ['dropsGlass', 'Droplets on windows', 0, 1, 0.01],
+        ['dropsDry', 'Droplets when dry', 0, 1, 0.01],
+        ['dropsFar', 'Grow with distance to stay visible', 0, 4, 0.1],
+        ['dropsDist', 'Visible distance', 0.5, 4, 0.1],
+      ]],
+    ] },
+    { name: 'Dirt', needs: ['onDirt'], items: [
+      ['dirt', 'Amount', 0, 1, 0.01],
+      ['dirtBuild', 'Minutes until fully dirty (0 = now)', 0, 120, 1],
+      ['dirtShade', 'Color (0 = black, 1 = light brown)', 0, 1, 0.05],
+      ['dirtHeight', 'How high it reaches (m)', -1.5, 1.5, 0.01],
+      ['mud', 'Mud behind the wheels', 0, 2, 0.05],
+      ['dirtWash', 'Minutes of rain to wash the car (0 = never)', 0, 20, 0.5],
+    ], more: [
+      ['Finer dirt settings', [
+        ['dirtHaze', 'Dust blurs reflections', 0, 1.5, 0.05],
+        ['dirtRain', 'Dirt left in the rain', 0, 1, 0.05],
+        ['mudSize', 'Size of the mud splashes', 0.3, 3, 0.05],
+        ['dirtScale', 'Dust pattern (higher = smaller clouds)', 0.5, 10, 0.1],
+        ['dirtRear', 'Extra at rear', 0, 3, 0.05],
+      ]],
+    ] },
   ];
+  const DEBUG = ['debug', 'View', 'select', [[0, 'Off'], [18, 'Only screen-space reflections'], [19, 'Only shadows'], [20, 'Only rounded edges'], [1, 'SSR hit / miss'], [2, 'Patched shader (magenta)'], [3, 'Depth check'], [4, 'Dirt mask'], [21, 'Kind of surface (blue to cyan = paint, more cyan = glossier; red, yellow = no paint; green = glass, metal)'], [22, 'Marks from the game (red = bodywork, blue = no paint)'], [23, 'Drawn as paint (blue)'], [5, 'Under-layer ×4'], [6, 'Under-layer source'], [7, 'Highlights only'], [8, 'Bounce only'], [9, 'History use'], [10, 'Cubemap direction check (green = agree)'], [15, 'Cubemap reflection only'], [16, 'Cubemap see-through (should match the background)'], [17, 'Light on the paint (mid grey = game default)'], [11, 'Taillight structure'], [12, 'Bulb outlines (over lights)'], [13, 'Rain droplets only'], [14, 'Speed (blue 0, green 50, yellow 100, red 150+ km/h)']]];
+  // [switch in the script, name, what you lose without it]
+  const BASICS = [
+    ['onReflect', 'Live reflections', 'Cars and streets around you mirrored in the paint'],
+    ['onLight', 'Light on the paint', 'Cars get darker and brighter with their surroundings'],
+    ['onBounce', 'Light from the road', 'Neon and lit road shining up onto the car'],
+    ['onShadow', 'Car shadows', 'Shadows from streetlamps and headlights'],
+    ['onEdges', 'Body edge highlights', 'Thin lines of light along body edges'],
+    ['onTail', 'Taillights with depth', 'Bulbs behind the lens in place of flat lights'],
+    ['onSmoke', '3D smoke and spray', 'Off: the game\'s flat smoke, no rain spray'],
+    ['onSmokeLight', 'Lit smoke', 'Lights color the smoke'],
+    ['onDrops', 'Rain drops', 'Off: the game\'s own drops'],
+    ['onDirt', 'Dirt and mud', 'The car gets dirty, rain washes it'],
+  ];
+  // In Basics, under the taillight switch: everyone has to do this for their own car
+  const BULBS = [
+    ['bulbCount', 'Bulbs per side', 1, 10, 1],
+    ...Array.from({ length: 10 }, (_, i) => [
+      [`bulb${i}y`, `Bulb ${i + 1}: distance from the middle (m)`, 0, 1.1, 0.005],
+      [`bulb${i}z`, `Bulb ${i + 1}: height (m)`, -0.6, 1.6, 0.005],
+      [`bulb${i}r`, `Bulb ${i + 1}: size (m)`, 0.005, 0.15, 0.001],
+      [`bulb${i}i`, `Bulb ${i + 1}: brightness`, 0, 3, 0.05],
+    ]).flat(),
+  ];
+  const QUALITY = ['steps', 'Quality of live reflections', 'select', [[48, 'High'], [28, 'Medium'], [16, 'Low (fastest)']]];
 
   const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const statusEl = $('status');
-  const ctls = {};          // key -> { set(v), labelEl }
+  const ctls = {};          // key -> [{ set(v), box, mark(changed) }]: a setting may be shown in both tabs
   let state = null;
   let connected = false;
+  let tab = 'basics';
+  const done = () => W?.releaseFocus?.();       // keys go back to the game
 
   // ---- messaging to the userscript in the game page ----
   function send(msg) {
@@ -284,19 +388,21 @@
   let pending = {};
   let flushTimer = 0;
   function flushNow() { if (flushTimer) { clearTimeout(flushTimer); send({ type: 'set', values: pending }); pending = {}; flushTimer = 0; } }
-  function queueSet(key, value) {
+  function queueSet(key, value, from) {
     pending[key] = value;
     if (state) state.ssr[key] = value;
-    markChanged(key);
-    if (key === 'bulbCount') updateBulbVis();
+    for (const c of ctls[key] ?? []) if (c !== from) c.set(value);
+    refresh();
     if (!flushTimer) flushTimer = setTimeout(flushNow, 40);
   }
 
   const btnTimers = {};
-  const btnNames = { report: $('report').textContent, lightlog: $('lightlog').textContent };
+  let dead = false;             // the userscript answered, but only to say why it isn't running
+  const btnNames = { speed: $('speed').textContent, report: $('report').textContent, lightlog: $('lightlog').textContent };
+  let rate = null;              // the last reading of the picture counter
   window.addEventListener('message', (ev) => {
     const m = ev.data;
-    const btn = m && { reportText: 'report', logText: 'lightlog' }[m.__u2fx];
+    const btn = m && { speedText: 'speed', reportText: 'report', logText: 'lightlog' }[m.__u2fx];
     if (btn) {
       const b = $(btn);
       b.textContent = String(m.text);
@@ -304,19 +410,31 @@
       btnTimers[btn] = setTimeout(() => { b.textContent = btnNames[btn]; }, 10000);
       return;
     }
+    if (m && m.__u2fx === 'dead' && !connected) { statusEl.textContent = 'The script could not start: ' + String(m.text); statusEl.className = 'bad'; dead = true; return; }
     if (!m || m.__u2fx !== 'state') return;
+    m.ssr = { ...m.ssr, ...pending };         // changes still on their way
     state = m;
     connected = true;
-    statusEl.textContent = 'u2fx v' + m.version + (m.live ? ' · SSR live' : ' · waiting for SSR inputs')
-      + (m.cube ? ` · cubemap check ${m.cube.err.toFixed(1)}°` : '');
-    statusEl.className = 'ok';
-    for (const [k, c] of Object.entries(ctls)) if (k in m.ssr) { c.set(m.ssr[k]); markChanged(k); }
+    statusEl.textContent = `v${m.version} · ${statusText(m)}`;
+    statusEl.className = '';
+    if (m.pictures >= 0) {
+      if (rate && m.at - rate.at > 700) $('fps').textContent = m.pictures > rate.pictures ? `${Math.round((m.pictures - rate.pictures) * 1000 / (m.at - rate.at))} fps` : '';
+      if (!rate || m.at - rate.at > 700) rate = { at: m.at, pictures: m.pictures };
+    }
+    for (const [k, list] of Object.entries(ctls)) if (k in m.ssr) for (const c of list) if (!c.box.contains(document.activeElement)) c.set(m.ssr[k]);
     renderPatches();
     renderCompare();
-    updateBulbVis();
-    const cl = $('carline');
-    if (m.car) cl.textContent = `car: ${m.car.name} · lamp profile ${m.car.isNew ? 'new (copied from last car)' : 'loaded'} · ${m.car.profiles} saved`;
+    refresh();
   });
+  // Reflections can be ready long before the shaders that draw them, so the paint comes first
+  function statusText(m) {
+    if (m.shaders === 0) return m.car ? 'can\'t see the game drawing. If you\'re already driving, set render_thread = off in the game\'s settings.ini' : 'the game hasn\'t started its graphics yet';
+    const p = m.paint, s = m.prep, failed = (p?.failed ?? 0) + (s?.failed ?? 0);
+    const text = p && p.ready + p.failed < p.wanted ? `preparing paint, ${p.ready + p.failed} of ${p.wanted} done\u2026`
+      : s && s.ready + s.failed < s.wanted ? `preparing effects, ${s.ready} of ${s.wanted} done\u2026`
+        : m.live ? 'running' : 'waiting for the game\'s picture';
+    return text + (failed ? ` · ${failed} parts failed, please save a report` : '') + (m.car ? ` · ${m.car.name}` : '');
+  }
 
   // Report the car we're driving (the headless Car Watcher widget does this too when the tuner is closed)
   let lastCar = null;
@@ -329,150 +447,209 @@
   W?.on?.('car-info', (i) => reportCar(i?.carModel, typeof i?.name === 'string' ? i.name : null));
   W?.on?.('car-change', (c) => reportCar(c?.carModel, null));
 
-  // Handshake: retry until the userscript answers
+  // Handshake: retry until the userscript answers, then keep the status and fps up to date
   let tries = 0;
   (function hello() {
     if (connected) return;
     send({ type: 'hello' });
-    if (++tries === 3) { statusEl.textContent = 'no reply from userscript'; statusEl.className = 'bad'; }
+    if (++tries === 3 && !dead) { statusEl.textContent = 'No answer from the U2FX script. Is it installed and switched on in Tampermonkey?'; statusEl.className = 'bad'; }
     setTimeout(hello, 1500);
   })();
-  setInterval(() => { if (connected) send({ type: 'hello' }); }, 5000);  // refresh "SSR live" status
+  setInterval(() => { if (connected && !document.hidden) send({ type: 'hello' }); }, 1000);
 
-  // ---- build controls ----
-  const fmt = (v, step) => {
-    const d = step >= 1 ? 0 : Math.min(4, Math.max(0, -Math.floor(Math.log10(step))));
-    return Number(v).toFixed(d);
-  };
-  function updateBulbVis() {
-    const n = Math.round(state?.ssr?.bulbCount ?? 10);
-    document.querySelectorAll('[data-bulb]').forEach((el) => { el.style.display = Number(el.dataset.bulb) < n ? '' : 'none'; });
-  }
-  function markChanged(key) {
-    const c = ctls[key];
-    if (!c || !state?.defaults) return;
-    c.labelEl.classList.toggle('changed', state.ssr[key] !== state.defaults[key]);
-  }
-  const groupsEl = $('groups');
-  GROUPS.forEach(([title, items], gi) => {
-    const det = document.createElement('details');
-    if (gi === 0) det.open = true;
-    const sum = document.createElement('summary');
-    sum.textContent = title;
-    det.appendChild(sum);
-    for (const [key, label, a, b, c] of items) {
-      if (a === 'bool') {
-        const wrap = document.createElement('label');
-        wrap.className = 'chk';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        const span = document.createElement('span');
-        span.textContent = label;
-        wrap.append(cb, span);
-        cb.addEventListener('change', () => { queueSet(key, cb.checked ? 1 : 0); W?.releaseFocus?.(); });
-        ctls[key] = { set: (v) => { cb.checked = v > 0.5; }, labelEl: span };
-        det.appendChild(wrap);
-      } else if (a === 'select') {
-        const wrap = document.createElement('div');
-        wrap.className = 'ctl';
-        const lab = document.createElement('label');
-        lab.textContent = label;
-        const sel = document.createElement('select');
-        sel.style.gridColumn = '1 / -1';
-        for (const [v, t] of b) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
-        sel.addEventListener('change', () => { queueSet(key, Number(sel.value)); W?.releaseFocus?.(); });
-        wrap.append(lab, sel);
-        ctls[key] = { set: (v) => { sel.value = String(v); }, labelEl: lab };
-        det.appendChild(wrap);
+  // ---- controls ----
+  const fmt = (v, step) => Number(v).toFixed(step >= 1 ? 0 : Math.min(4, Math.max(0, -Math.floor(Math.log10(step)))));
+  function control([key, label, a, b, c]) {
+    const undo = el('button', { className: 'undo', textContent: '↺', title: 'Back to the standard value' });
+    undo.setAttribute('aria-label', `${label}: back to the standard value`);
+    undo.addEventListener('click', () => { if (state) queueSet(key, state.defaults[key]); undo.blur(); done(); });
+    const id = `c-${key}-${ctls[key]?.length ?? 0}`;
+    const lab = el('label', { textContent: label, title: key, htmlFor: id });
+    const me = { mark: (on) => { lab.classList.toggle('changed', on); undo.classList.toggle('show', on); } };
+    if (a === 'bool') {
+      const cb = el('input', { type: 'checkbox', id });
+      lab.prepend(cb);
+      cb.addEventListener('change', () => { queueSet(key, cb.checked ? 1 : 0, me); cb.blur(); done(); });
+      me.set = (v) => { cb.checked = v > 0.5; };
+      me.box = el('div', { className: 'chk' }, lab, undo);
+    } else {
+      me.box = el('div', { className: 'ctl' }, el('div', { className: 'head' }, lab, undo));
+      if (a === 'select') {
+        const sel = el('select', { id }, ...b.map(([v, t]) => el('option', { value: v, textContent: t })));
+        const own = el('option', { textContent: 'Your own value', hidden: true, value: 'own' });
+        sel.append(own);
+        sel.addEventListener('change', () => { if (sel.value !== 'own') queueSet(key, Number(sel.value), me); sel.blur(); done(); });
+        me.set = (v) => { const known = b.some(([x]) => x === v); own.hidden = known; sel.value = known ? String(v) : 'own'; };
+        me.box.append(sel);
       } else {
-        const [min, max, step] = [a, b, c];
-        const wrap = document.createElement('div');
-        wrap.className = 'ctl';
-        const lab = document.createElement('label');
-        lab.textContent = label;
-        lab.title = key;
-        const rng = document.createElement('input');
-        rng.type = 'range'; rng.min = min; rng.max = max; rng.step = step;
-        const num = document.createElement('input');
-        num.type = 'number'; num.step = step;
-        const apply = (v, from) => {
-          v = Number(v);
-          if (!Number.isFinite(v)) return;
-          if (from !== rng) rng.value = Math.min(max, Math.max(min, v));
-          if (from !== num) num.value = fmt(v, step);
-          queueSet(key, v);
-        };
-        rng.addEventListener('input', () => apply(rng.value, rng));
-        rng.addEventListener('change', () => W?.releaseFocus?.());
-        num.addEventListener('change', () => { apply(num.value, num); W?.releaseFocus?.(); });  // typed values may exceed slider range
-        wrap.append(lab, rng, num);
-        const bm = /^bulb(\d)[yzri]$/.exec(key);
-        if (bm) {
-          wrap.dataset.bulb = bm[1];
-          const hue = `hsl(${Number(bm[1]) * 36}, 100%, 62%)`;      // same colour as the bulb's debug outline
-          lab.style.borderLeft = `3px solid ${hue}`;
-          lab.style.paddingLeft = '5px';
-          if (key.endsWith('y')) { wrap.style.marginTop = '10px'; lab.style.color = hue; }
-        }
-        ctls[key] = { set: (v) => { rng.value = Math.min(max, Math.max(min, v)); num.value = fmt(v, step); }, labelEl: lab };
-        det.appendChild(wrap);
+        const rng = el('input', { type: 'range', id, min: a, max: b, step: c });
+        const num = el('input', { type: 'number', step: c });
+        num.setAttribute('aria-label', label);
+        const show = (v, from) => { if (from !== rng) rng.value = Math.min(b, Math.max(a, v)); if (from !== num) num.value = fmt(v, c); };
+        const apply = (from) => { const v = Number(from.value); if (from.value === '' || !Number.isFinite(v)) return; show(v, from); queueSet(key, v, me); };
+        rng.addEventListener('input', () => apply(rng));
+        rng.addEventListener('change', () => { rng.blur(); done(); });
+        num.addEventListener('change', () => { apply(num); num.blur(); done(); });      // typed values may exceed the slider's range
+        me.set = show;
+        me.box.append(rng, num);
       }
     }
-    groupsEl.appendChild(det);
+    const bm = /^bulb(\d)[yzri]$/.exec(key);
+    if (bm) {
+      me.box.dataset.bulb = bm[1];
+      const hue = `hsl(${Number(bm[1]) * 36}, 100%, 62%)`;      // same colour as the bulb's debug outline
+      lab.style.cssText = `border-left: 3px solid ${hue}; padding-left: 5px`;
+      if (key.endsWith('y')) { me.box.style.marginTop = '10px'; lab.style.color = hue; }
+    }
+    (ctls[key] ??= []).push(me);
+    return me.box;
+  }
+  // A second click within a few seconds confirms
+  function confirmClick(b, act) {
+    const name = b.textContent;
+    let t = 0;
+    const back = () => { clearTimeout(t); t = 0; b.textContent = name; };
+    b.addEventListener('click', () => {
+      if (t) { back(); act(); } else { b.textContent = 'Click again to reset'; t = setTimeout(back, 4000); }
+      b.blur(); done();
+    });
+  }
+
+  // Basics: a feature also counts as off when its settings were all dragged to 0
+  const isOff = (k) => { const z = state.switches[k]; return state.ssr[k] < 0.5 || Object.keys(z).every((x) => state.ssr[x] === z[x]); };
+  const switchEls = BASICS.map(([key, name, desc]) => {
+    const cb = el('input', { type: 'checkbox' });
+    cb.setAttribute('role', 'switch');
+    const cost = el('span', { className: 'cost' });
+    const label = el('label', { className: 'sw' }, el('b', { textContent: name }), cb, el('small', {}, desc, cost));
+    $('switches').append(label);
+    cb.addEventListener('change', () => {
+      if (state?.switches) {
+        const z = state.switches[key];
+        if (cb.checked && Object.keys(z).every((x) => state.ssr[x] === z[x])) for (const x of Object.keys(z)) queueSet(x, state.defaults[x]);
+        queueSet(key, cb.checked ? 1 : 0);
+      }
+      cb.blur(); done();
+    });
+    return { key, name, cb, cost, label };
   });
+  const place = (() => {
+    const note = el('small', { className: 'warn' });
+    const hint = el('div', { className: 'hint' });
+    const rings = el('input', { type: 'checkbox', id: 'rings' });
+    const show = (on) => queueSet('debug', on ? 12 : 0);
+    rings.addEventListener('change', () => { if (state) show(rings.checked); rings.blur(); done(); });
+    const fits = el('button', { textContent: 'These fit my car', title: 'Keeps the bulbs as they are and hides the note' });
+    fits.addEventListener('click', () => { if (state) queueSet('bulbCount', state.ssr.bulbCount); fits.blur(); done(); });
+    const box = el('details', { id: 'place' }, el('summary', {}, 'Place your taillight bulbs', note), hint,
+      el('div', { className: 'chk' }, el('label', { htmlFor: 'rings' }, rings, 'Show where the bulbs are (colored rings on the car)')),
+      ...BULBS.map(control), el('div', { className: 'row-btns' }, fits));
+    box.addEventListener('toggle', () => { if (!box.open && state?.ssr.debug === 12) show(false); });      // rings only while placing
+    switchEls.find((x) => x.key === 'onTail').label.after(box);
+    return { box, note, hint, rings, fits };
+  })();
+  $('quality').append(control(QUALITY));
+  $('debug').append(control(DEBUG));
+
+  // Change the look
+  const cats = LOOK.map(({ name, needs, items, more }) => {
+    const note = el('small');
+    const warn = el('div', { className: 'hint warn', hidden: true });
+    const keys = [...items, ...more.flatMap(([, list]) => list)].map((x) => x[0]);
+    const reset = el('button', { textContent: 'Reset this section' });
+    confirmClick(reset, () => { if (state) for (const k of keys) if (state.ssr[k] !== state.defaults[k]) queueSet(k, state.defaults[k]); });
+    const btns = el('div', { className: 'row-btns' }, reset);
+    if (name === 'Dirt') {
+      const wash = el('button', { textContent: 'Wash car', title: 'Clean now. It gets dirty again over the minutes set above' });
+      wash.addEventListener('click', () => { send({ type: 'wash' }); wash.blur(); done(); });
+      btns.prepend(wash);
+    }
+    $('groups').append(el('details', {}, el('summary', {}, name, note), warn, ...items.map(control),
+      ...more.map(([title, list]) => el('details', {}, el('summary', { textContent: title }), ...list.map(control))), btns));
+    return { needs, note, warn, keys };
+  });
+
+  // Everything that follows from the current values
+  function refresh() {
+    if (!state?.defaults) return;
+    const { ssr, defaults, switches, cost } = state;
+    for (const [k, list] of Object.entries(ctls)) for (const c of list) c.mark(ssr[k] !== defaults[k]);
+    const bulbs = Math.round(ssr.bulbCount ?? 10);
+    document.querySelectorAll('[data-bulb]').forEach((e) => { e.hidden = Number(e.dataset.bulb) >= bulbs; });
+    const off = switches ? BASICS.filter(([k]) => isOff(k)) : [];
+    for (const s of switchEls) {
+      s.cb.disabled = !switches;
+      s.cb.checked = !!switches && !isOff(s.key);
+      const c = cost?.[s.key];
+      s.cost.textContent = c === undefined ? '' : c >= 1 ? `About +${Math.round(c)} fps without it` : 'Costs hardly anything';
+    }
+    const car = state.car, todo = !!car && car.placed === false;
+    place.box.hidden = !!switches && isOff('onTail');
+    place.note.textContent = todo ? 'not set up for this car yet' : '';
+    place.hint.textContent = `${todo ? `The standard bulbs only fit a Nissan 240SX, so on your ${car.name} they are probably in the wrong place. ` : ''}Park, look at the back of your car, switch the rings on and move each ring onto a light. The other side follows by itself. Saved for each car.`;
+    place.hint.classList.toggle('warn', todo);
+    place.rings.checked = ssr.debug === 12;
+    place.fits.hidden = !todo;
+    if (!switches) statusEl.textContent = 'This tuner needs a newer U2FX script. Please update both.';
+    for (const c of cats) {
+      const n = c.keys.filter((k) => ssr[k] !== defaults[k]).length;
+      const gone = off.filter(([k]) => c.needs.includes(k)).map(([, name]) => name);
+      c.note.textContent = [gone.length ? (gone.length === c.needs.length ? 'off' : 'partly off') : '', n ? `${n} changed` : ''].filter(Boolean).join(' · ');
+      c.warn.hidden = !gone.length;
+      c.warn.textContent = `Switched off in Basics: ${gone.join(', ')}. Those settings show nothing until it's on again.`;
+    }
+    $('main').inert = !!state.testing;
+  }
 
   function renderCompare() {
     const c = state?.compare;
     if (!c) return;
-    const other = c.with === 'preset' ? 'Preset' : 'Original';
-    $('cmpWith').value = c.with;
+    const other = c.with === 'preset' ? 'My preset' : 'Original';
+    if (document.activeElement !== $('cmpWith')) $('cmpWith').value = c.with;
     $('cmpWith').options[1].disabled = !c.preset;
-    for (const b of $('cmpMode').children) b.classList.toggle('on', Number(b.dataset.mode) === c.mode);
+    for (const b of $('cmpMode').children) { b.classList.toggle('on', Number(b.dataset.mode) === c.mode); b.setAttribute('aria-pressed', Number(b.dataset.mode) === c.mode); }
     $('cmpMode').children[1].textContent = other;
-    $('cmpAtRow').style.display = c.mode === 2 ? '' : 'none';
+    $('cmpAtRow').hidden = c.mode !== 2;
     if (document.activeElement !== $('cmpAt')) $('cmpAt').value = c.at;
     $('cmpHint').textContent = c.mode && c.with === 'original' && c.preparing ? 'Preparing the original shaders, this takes a moment the first time\u2026'
-      : c.mode === 2 ? `Left: ${other.toLowerCase()} \u00b7 Right: my tweaks`
-        : c.mode === 1 ? (c.with === 'preset' ? 'Showing the preset. Slider changes don\u2019t show until you switch back.' : 'Everything is off: this is the unmodded game.') : '';
+      : c.mode === 2 ? `Left: ${other} \u00b7 Right: my look. Slower than normal, because every car is drawn twice.`
+        : c.mode === 1 ? (c.with === 'preset' ? 'Showing the preset. Changes don\u2019t show until you switch back.' : 'Everything is off: this is the game without the mod.') : '';
     if (c.failed) $('cmpHint').textContent += ` ${c.failed} original shader(s) could not be made, those parts stay modded.`;
     $('presetLoad').disabled = !c.preset;
     $('presetHint').textContent = !c.preset ? 'No preset saved yet.'
       : `Preset saved${typeof c.preset === 'number' ? ' ' + new Date(c.preset).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''} \u00b7 ${c.changed ? c.changed + (c.changed === 1 ? ' setting' : ' settings') + ' changed since' : 'same as now'}`;
-    clearTimeout(renderCompare.t);
-    if (c.mode && c.preparing) renderCompare.t = setTimeout(() => send({ type: 'hello' }), 700);
+    $('speed').disabled = !!c.mode;
+    $('speedHint').textContent = c.mode ? 'Choose "My look" at the top first.'
+      : state.cost ? 'The numbers above are for the spot where you measured. If your game is limited to a fixed fps, everything looks free.'
+        : 'Takes about 50 seconds. Park somewhere busy and keep the camera still.';
   }
+  let patchText = '';
   function renderPatches() {
-    const el = $('patches');
-    if (!state?.patches) return;
-    el.textContent = '';
-    for (const p of state.patches) {
-      const row = document.createElement('label');
-      row.className = 'patch';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = p.on;
-      cb.addEventListener('change', () => { send({ type: 'toggle', id: p.id }); W?.releaseFocus?.(); });
-      const t = document.createElement('span');
-      t.textContent = p.id + ' ';
-      const d = document.createElement('small');
-      d.textContent = p.desc;
-      t.appendChild(d);
-      row.append(cb, t);
-      el.appendChild(row);
-    }
+    const text = JSON.stringify(state?.patches ?? []);
+    if (!state?.patches || text === patchText) return;       // nothing new: leave the boxes alone, one may be being clicked
+    patchText = text;
+    $('patches').replaceChildren(...state.patches.map((p) => {
+      const cb = el('input', { type: 'checkbox', checked: p.on });
+      cb.addEventListener('change', () => { send({ type: 'toggle', id: p.id }); done(); });
+      return el('label', { className: 'patch' }, cb, el('span', {}, p.id + ' ', el('small', { textContent: p.desc })));
+    }));
   }
 
-  $('cmpWith').addEventListener('change', () => { send({ type: 'compare', with: $('cmpWith').value }); W?.releaseFocus?.(); });
-  for (const b of $('cmpMode').children) b.addEventListener('click', () => { send({ type: 'compare', mode: Number(b.dataset.mode) }); W?.releaseFocus?.(); });
+  function openTab(name) {
+    tab = name;
+    for (const n of ['basics', 'look']) { $(n).hidden = n !== tab; $(`tab-${n}`).setAttribute('aria-selected', n === tab); }
+  }
+  for (const n of ['basics', 'look']) $(`tab-${n}`).addEventListener('click', () => { openTab(n); done(); });
+  openTab(tab);
+  $('cmpAtRow').hidden = true;
+
+  const on = (id, act) => $(id).addEventListener('click', () => { flushNow(); act(); $(id).blur(); done(); });
+  $('cmpWith').addEventListener('change', () => { send({ type: 'compare', with: $('cmpWith').value }); $('cmpWith').blur(); done(); });
+  for (const b of $('cmpMode').children) b.addEventListener('click', () => { send({ type: 'compare', mode: Number(b.dataset.mode) }); b.blur(); done(); });
   $('cmpAt').addEventListener('input', () => send({ type: 'compare', at: Number($('cmpAt').value) }));
-  $('cmpAt').addEventListener('change', () => { $('cmpAt').blur(); W?.releaseFocus?.(); });
-  $('presetSave').addEventListener('click', () => { flushNow(); send({ type: 'presetSave' }); W?.releaseFocus?.(); });
-  $('presetLoad').addEventListener('click', () => { flushNow(); send({ type: 'presetLoad' }); W?.releaseFocus?.(); });
-  $('wash').addEventListener('click', () => { send({ type: 'wash' }); W?.releaseFocus?.(); });
-  $('export').addEventListener('click', () => { send({ type: 'export' }); W?.releaseFocus?.(); });
-  $('report').addEventListener('click', () => { send({ type: 'report' }); W?.releaseFocus?.(); });
-  $('lightlog').addEventListener('click', () => { send({ type: 'lightlog' }); W?.releaseFocus?.(); });
-  $('reset').addEventListener('click', () => { send({ type: 'reset' }); W?.releaseFocus?.(); });
+  $('cmpAt').addEventListener('change', () => { $('cmpAt').blur(); done(); });
+  for (const id of ['presetSave', 'presetLoad', 'export', 'speed', 'report', 'lightlog']) on(id, () => send({ type: id }));
+  confirmClick($('reset'), () => { flushNow(); send({ type: 'reset' }); });
   $('reload').addEventListener('click', () => send({ type: 'reload' }));
 })();
 </script>
