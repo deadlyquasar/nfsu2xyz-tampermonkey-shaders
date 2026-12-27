@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.79
+// @version      0.83
 // @description  Label-matched WGSL patches for car paint, glass, rain-on-glass, wet roads and car shadows.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
@@ -57,10 +57,10 @@
     // These are LIVE: change with __u2fx.ssrSet({ strength: 0.5 }) - no reload needed.
     ssr: {
       // Whole features on/off (see SWITCHES). Off keeps the settings below as they are
-      onReflect: 1, onLight: 1, onBounce: 1, onShadow: 1, onEdges: 1, onTail: 1, onSmoke: 1, onSmokeLight: 1, onDrops: 1, onDirt: 1,
+      onReflect: 1, onLight: 1, onBounce: 1, onShadow: 1, onEdges: 1, onTail: 1, onHead: 1, onSmoke: 1, onSmokeLight: 1, onDrops: 1, onDirt: 1,
       enabled: 1,        // 0/1
       strength: 2.75,     // SSR confidence boost; 1 = normal, ~2 fills in faded hits; above ~2 changes nothing (full replace)
-      gain: 0.8,         // brightness of SSR colour vs cubemap - tune if SSR looks too hot/dim
+      gain: 1.15,         // brightness of SSR colour vs cubemap - tune if SSR looks too hot/dim
       startOffset: 0.07, // m; ray starts this far off the paint (avoids self-hits)
       maxDist: 80,     // m; longest reflection ray
       steps: 48,         // ray steps (max 48); more = fewer misses, more GPU
@@ -68,10 +68,10 @@
       maxCamDist: 105,  // m; cars further than this from the camera skip SSR
       lod: 0.85,          // HDR pyramid mip to sample; higher = blurrier reflection
       cap: 7,          // clamp on reflected HDR brightness (stops fireflies)
-      cubeGain: 0.66,    // stock 1.0  port's clearcoat cubemap lobe (outside garage); works with enabled: 0
+      cubeGain: 2,    // stock 1.0  port's clearcoat cubemap lobe (outside garage); works with enabled: 0
       jitter: 0,       // per-pixel ray start noise (0..1); 0 = clean but can band, 1 = grainy
-      stockRefl: 0,    // stock 1.0  ORIGINAL 2004 cubemap reflection baked into the paint - the dominant one
-      reflGain: 3.95,     // stock 1.0  brightness of the whole car reflection (SSR + cubemap)
+      stockRefl: 0.16,    // stock 1.0  ORIGINAL 2004 cubemap reflection baked into the paint - the dominant one
+      reflGain: 2.65,     // stock 1.0  brightness of the whole car reflection (SSR + cubemap)
       // Scatter: bright lights in the reflection get a soft halo (clearcoat glow)
       scatter: 0.2,      // halo strength on SSR reflections (0 = off)
       scatterLod: 3.3,   // how much blurrier the halo is than the reflection (mip levels)
@@ -87,12 +87,13 @@
       shineWarp: 1.2,    // ripple Custom Shine glow brightness with the wave/peel noise (0 = smooth)
       // Taillights with depth
       lampFx: 2,         // overall strength of the reshaped taillight glow (0 = stock lamps)
-      tailLevel: 0.15,   // running/parking light brightness (stock 1)
-      brakeLevel: 0.65,   // brake light brightness (stock 1)
-      lampDepth: 0.044,  // m; how far the emitters sit behind the lens
+      tailLevel: 0.7,   // running/parking light brightness (stock 1)
+      brakeLevel: 2.4,   // brake light brightness (stock 1)
+      lensTex: 0.5,      // brightness of the taillight texture itself, without the glow, on top of following the surroundings like the paint (0 = black)
+      lampDepth: 0.031,  // m; how far the emitters sit behind the lens
       lampCell: 0.15,   // m; emitter spacing (small = LED grid, ~0.08 = bulb hotspots)
       lampStructure: 1,// how visible the individual emitters are (0 = even glow)
-      lampAim: 4.3,      // how tightly the glow is aimed straight back (higher = dimmer at an angle)
+      lampAim: 5.8,      // how tightly the glow is aimed straight back (higher = dimmer at an angle)
       lampHeat: 1.5,     // how much on-axis cores shift toward orange-white
       // Incandescent bulbs (lampMode 1). Positions are car-local metres on ONE side; mirrored to the other.
       // Use debug: 12 to see each bulb's outline (coloured by number) over the lights while placing them.
@@ -101,14 +102,23 @@
       bulbScope: 0,      // 0 = bulbs on your car only (other cars use the grid), 1 = all cars
       bulbGlow: 1.65,     // size of the soft glow around each filament
       grooves: 1,        // grooved lens over the bulbs: 0 off, 1 vertical (shimmer moving left/right), 2 horizontal
-      groovePeriod: 0.0065, // m; groove width
-      grooveStrength: 1.35, // how far each groove bends the view (bulb stretch)
-      grooveProfile: 1,  // 0 cylindrical flutes (smooth waves), 1 prism facets (stepped copies)
+      groovePeriod: 0.03, // m; groove width
+      grooveStrength: 0.51, // how far each groove bends the view (bulb stretch)
+      grooveProfile: 0,  // 0 cylindrical flutes (smooth waves), 1 prism facets (stepped copies)
       // Lamp lens reflections (all lamps)
-      lensRefl: 1.45,     // strength of real reflections on lamp lenses (0 = port's stock sheen only)
-      lensF0: 0.08,      // face-on reflectivity of the plastic (grazing angles go to 1)
-      lensHL: 0.9,       // streetlamp / headlight highlights on lenses
-      lensBlur: 0.55,     // reflection blur on lenses (mip)
+      lensRefl: 0.1,     // strength of real reflections on lamp lenses (0 = port's stock sheen only)
+      lensF0: 0.05,      // face-on reflectivity of the plastic (grazing angles go to 1)
+      lensHL: 1,       // streetlamp / headlight highlights on lenses
+      lensBlur: 0.1,     // reflection blur on lenses (mip)
+      // Headlights: the housing and the clear cover over it
+      headTex: 0.7,      // brightness of the headlight's texture, on top of following the surroundings like the paint
+      headGlow: 1.25,     // light in the reflector around the bulb while the headlights are on (the bulb itself stays)
+      headRefl: 0.1,       // reflections and lamp highlights on the headlight lens
+      headDepth: 0,  // m; how far the texture sits behind the lens
+      headPattern: 0,    // pressed glass: 0 clear, 1 vertical ribs, 2 square blocks
+      headSize: 0.014,   // m; width of a rib or block
+      headBend: 0.85,     // how far the glass bends what is behind it
+      headFilm: 0.45,     // rainbow shimmer of a thin film, in the reflections only
       bulb0y: 0.61, bulb0z: 0.545, bulb0r: 0.039, bulb0i: 1.7,
       bulb1y: 0.49, bulb1z: 0.545, bulb1r: 0.036, bulb1i: 2,
       bulb2y: 0.54, bulb2z: 0.6, bulb2r: 0.035, bulb2i: 1,
@@ -136,21 +146,21 @@
       lampHold: 3,       // seconds a lamp keeps casting shadows after the game drops it (5 x longer while it's close by and only out of view)
       lampReach: 2.4,    // how far away a lamp still casts a shadow, 1 = as before v0.54
       smokeHide: 1,      // smoke hides ambient occlusion and shadows of what's behind it; 0 = as the game does it
-      smokeThick: 0.7,     // tire smoke as soft 3D clouds with light and car shadows inside: how thick; 0 = the game's flat cards
+      smokeThick: 0.9,     // tire smoke as soft 3D clouds with light and car shadows inside: how thick; 0 = the game's flat cards
       smokeWisps: 1,  // how ragged and wispy the clouds are; 0 = smooth
       smokeGray: 0.45,   // how gray the tire smoke is: 0 = as bright as before, 1 = dark gray
-      rainMist: 0.55,       // spray that cars throw up on a wet road, more the faster they go; 0 = none
+      rainMist: 0.45,       // spray that cars throw up on a wet road, more the faster they go; 0 = none
       sprayFade: 0.65,    // s; how long that spray hangs in the air
       sprayWhite: 0.9,     // how bright and white spray is where it's thick; thin spray stays a darker gray
       smokeFade: 4.1,      // s; how long smoke hangs in the air after the game has dropped it
-      smokeSpread: 1.05,    // how fast it widens and thins
-      smokeRise: 0.4,      // how fast it rises
+      smokeSpread: 1.25,    // how fast it widens and thins
+      smokeRise: 0.25,      // how fast it rises
       smokePush: 1.25,      // how much moving cars drag it along
-      smokeJet: 1,          // burnout: how hard the spinning wheels blow the smoke out behind the car; 0 = it wells up around it
+      smokeJet: 0.95,          // burnout: how hard the spinning wheels blow the smoke out behind the car; 0 = it wells up around it
       nosFade: 0.35,        // s; how long nitrous hangs in the air
       nosThick: 0.5,        // how thick it is; 1 = every puff as thick as the game's
-      smokeTrail: 2,        // drifts: one even trail from the smoking wheels, how thick; 0 = the game's separate puffs
-      smokeCloud: 2.5,      // burnout: the thin cloud that slowly builds up around the car
+      smokeTrail: 2.7,        // drifts: one even trail from the smoking wheels, how thick; 0 = the game's separate puffs
+      smokeCloud: 1.55,      // burnout: the thin cloud that slowly builds up around the car
       smokeLight: 1.15,     // neon, tail lights, headlights and lamps light up the smoke near them; 0 = off
       lampFade: 1.5,     // seconds those shadows then take to fade out
       shadowFill: 0.05,  // light that comes from everywhere and softens those shadows
@@ -158,10 +168,10 @@
       selfShade: 0.91,    // how strongly cars shade themselves, e.g. under a spoiler
       selfAway: 0.6,     // how strongly panels that face away from the lamp go into shade, compared with a shadow
       paintFix: 1,       // bodies the game labels "no paint" although their texture is glossy: 0 leave flat, 1 treat car bodies as gloss paint, 2 everything glossy
-      edgeWidth: 6,      // rounding of hard creases and panel ends on cars (mm), 0 = off
-      edgeShine: 1.5,    // strength of the highlight on those rounded edges
+      edgeWidth: 7,      // rounding of hard creases and panel ends on cars (mm), 0 = off
+      edgeShine: 2,    // strength of the highlight on those rounded edges
       edgeFade: 14,      // how quickly it fades as an edge turns away from the camera
-      edgeSoft: 0.7,     // how much the two sides of a crease blend into each other
+      edgeSoft: 0.8,     // how much the two sides of a crease blend into each other
       glowWorld: 1.7,    // the port's own glow of nearby bright things onto the scene, times this
       // Position-aware cubemap
       parallax: 1,     // 0 = infinitely distant cubemap (stock), 1 = fully corrected
@@ -174,9 +184,9 @@
       histBlend: 0.3,    // how much each new frame counts (lower = smoother but more lag)
       histTol: 0.055,     // m; how close a body point must be to count as "the same spot" last frame
       // Tinted base-coat layer under the clearcoat
-      under: 0.85,        // strength (0 = off)
-      underDepth: 0.18,  // m; how deep the base-coat mirror sits below the paint (exaggerated; 0 = lines up with the clearcoat)
-      underLod: 1.5,     // blurriness (mip level)
+      under: 1.1,        // strength (0 = off)
+      underDepth: 0.11,  // m; how deep the base-coat mirror sits below the paint (exaggerated; 0 = lines up with the clearcoat)
+      underLod: 0.7,     // blurriness (mip level)
       // Dust & grime
       dirt: 1,         // full dirt amount (0 = off, 1 = filthy)
       dirtBuild: 48,     // minutes to build up to full; 0 = instantly. __u2fx.wash() resets
@@ -203,7 +213,7 @@
       dropsDist: 3.8,    // how strongly droplets smaller than a pixel still show (1 = physically right, higher = visible farther)
       dropsDry: 0,       // 0..1 droplets even without rain (parked in the dry, garage)
       dropsGlass: 1,     // droplet strength on the outside of the windows
-      flakeGain: 2.15,   // metallic flake sparkle (port's own; reflGain made them very bright). 0 = off
+      flakeGain: 1.75,   // metallic flake sparkle (port's own; reflGain made them very bright). 0 = off
       flakeDist: 5,    // stretches the port's flake fade (stock: gone by 7.2 m); higher = sparkle farther
       // Ground bounce + horizon occlusion
       bounce: 1.3,       // fill light from the ground below (underglow, lit asphalt); 0 = off
@@ -228,6 +238,7 @@
     onShadow: { lampShadows: 0, headShadows: 0, selfShade: 0 },
     onEdges: { edgeWidth: 0 },
     onTail: { lampFx: 0, lensRefl: 0, lensHL: 0 },
+    onHead: { headTex: -1, headRefl: 0 },                    // -1: the game's own headlights
     onSmoke: { smokeThick: 0, rainMist: 0 },
     onSmokeLight: { smokeLight: 0, smokeHide: 0 },
     onDrops: { dropsMode: 0 },
@@ -322,10 +333,10 @@ struct U2fxVis {           // prefix of the port's VisU uniform (byte offsets ma
 // s: lens reflection strength, lens F0, lens highlight strength, lens blur
 // t: dropsMode, size, density, lens     u: refl, run amount, run speed, far growth     w: dry amount, glass amount, time (s), visible distance
 // x: sceneLight, sceneRef, lampLight, sceneMin
-// glow: light from glowing signs, windows and lamps in the cubemap, same order as amb, times glowLight (glow[0].w = headShadows, glow[1].w = paintFix)
+// glow: light from glowing signs, windows and lamps in the cubemap, same order as amb, times glowLight (glow[0].w = headShadows, glow[1].w = paintFix, glow[2].w = lensTex)
 // amb: light arriving from cubemap +X, -X, +Y, -Y, +Z, -Z, averaged and steadied by the script (amb[0].w = 1 once known, amb[1].w = share of the road, amb[2].w = lampTint, amb[3..5].w = hue of a coloured pool of light x its strength)
 // y: neonBounce, dirtHaze, mud, mudSize     z: dirtShade, dirtRain, washed per second of rain, dusty again per dry second
-struct U2fxP { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f, f: vec4f, g: vec4f, h: vec4f, i: vec4f, j: vec4f, k: vec4f, l: vec4f, m: vec4f, n: vec4f, o: vec4f, p: vec4f, q: vec4f, r: vec4f, s: vec4f, bulbs: array<vec4f, 10>, t: vec4f, u: vec4f, w: vec4f, x: vec4f, amb: array<vec4f, 6>, glow: array<vec4f, 6>, y: vec4f, z: vec4f }
+struct U2fxP { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f, f: vec4f, g: vec4f, h: vec4f, i: vec4f, j: vec4f, k: vec4f, l: vec4f, m: vec4f, n: vec4f, o: vec4f, p: vec4f, q: vec4f, r: vec4f, s: vec4f, bulbs: array<vec4f, 10>, t: vec4f, u: vec4f, w: vec4f, x: vec4f, amb: array<vec4f, 6>, glow: array<vec4f, 6>, y: vec4f, z: vec4f, hd: vec4f, he: vec4f }
 @group(3) @binding(0) var<uniform> U2V: U2fxVis;
 @group(3) @binding(1) var u2fxSmp: sampler;
 @group(3) @binding(2) var u2fxHiz: texture_2d<f32>;
@@ -357,17 +368,36 @@ fn u2fx_painted(a: f32) -> bool {
 // Kind of surface for vis_car_pbr. Some painted bodies arrive as 0 (no paint) with a glossy texture; real matte paint has next to no gloss there
 var<private> U2FX_FIXED: bool = false;   // this surface was turned into paint here
 var<private> U2FX_TIRE: bool = false;    // a tire of your car that arrived without the game's own rubber label (9)
+// Some cars arrive with all their labels in order. Then "no paint" is true (interior, trim) and nothing may be turned into paint.
+// u2fxProbe[12322].w = when your own car's body was last seen with its paint label
+fn u2fx_own_spot(rel: vec3f) -> vec2f {                                    // metres along and beside your car's middle, far away if it isn't yours
+  if (U2V.carPos.w <= 0.0) { return vec2f(99.0); }
+  let q = rel - (U2V.carPos.xyz - U2V.cam.xyz);
+  let fw = normalize(vec3f(U2V.carFwd.xy, 0.0) + vec3f(1e-6, 0.0, 0.0));
+  return select(vec2f(99.0), vec2f(abs(dot(q, fw)), abs(q.x * fw.y - q.y * fw.x)), abs(q.z) < 1.8);
+}
+fn u2fx_note_label(kind: f32, gloss: f32, rel: vec3f) {
+  let px = vec2u(max(U2FX_FRAG, vec2f(0.0)));
+  if (kind > 3.5 || gloss <= 0.18 || !U2FX_HAS_FRAG || px.x % 4u != 0u || px.y % 4u != 0u) { return; }
+  let p = u2fx_own_spot(rel);
+  if (p.x < max(U2V.carFwd.w, 1.9) && p.y < 1.0) { u2fxProbe[12322u].w = U2P.w.z; }
+}
+fn u2fx_labels_fine() -> bool {
+  let seen = u2fxProbe[12322u].w;
+  return seen > 0.0 && U2P.w.z >= seen && U2P.w.z - seen < 10.0;
+}
 fn u2fx_fin(gloss: f32, rel: vec3f, lpos: vec3f) -> f32 {
   let m = psc(24u);
+  if (m.z >= 0.5) { u2fx_note_label(m.z, gloss, rel); }
   if (m.z >= 0.5 || gloss <= 0.18) { return m.z; }
   var body = (u32(max(m.x, 0.0) + 0.25) & 16u) != 0u;                 // the game's own mark for painted bodywork
   // Your own car can lack that mark too, and road signs look the same to the shader, so go by the car's outline
   if (U2V.carPos.w > 0.0) {
-    let q = rel - (U2V.carPos.xyz - U2V.cam.xyz);
-    let fw = normalize(vec3f(U2V.carFwd.xy, 0.0) + vec3f(1e-6, 0.0, 0.0));
-    let along = abs(dot(q, fw));
-    let side = abs(q.x * fw.y - q.y * fw.x);
-    if (along < max(U2V.carFwd.w, 1.9) + 0.35 && side < 1.25 && abs(q.z) < 1.8) {
+    let p = u2fx_own_spot(rel);
+    let along = p.x;
+    let side = p.y;
+    if (along < max(U2V.carFwd.w, 1.9) + 0.35 && side < 1.25) {
+      if (U2P.glow[1].w < 1.5 && u2fx_labels_fine()) { return m.z; }
       let paint = u2fx_painted(gloss);
       body = body || paint;
       // Wheels are measured from their own middle; the interior near the car's middle is too, hence the distance to it
@@ -967,8 +997,9 @@ fn u2fx_find_light(lit: vec3f, alb: vec3f, rel: vec3f, u4: vec4f, gn: vec3f) {
   let m = psc(24u);
   let is_vis = (u32(max(m.x, 0.0) + 0.25) & 1u) != 0u;
   let is_lamp = (m.z > 5.5 && m.z < 7.5) || m.z > 12.5;                    // lamps make their own light
+  let is_lens = (m.z > 5.5 && m.z < 7.5) || m.z > 13.5;                    // except the texture of tail and headlights: u2fx_lamp dims it, apart from the glow
   let dist = length(rel);
-  if (!is_vis || is_lamp || u2fx_in_garage() || U2P.a.x < -0.5 || dist < 0.02 || dist > 180.0) { return; }
+  if (!is_vis || (is_lamp && !is_lens) || u2fx_in_garage() || U2P.a.x < -0.5 || dist < 0.02 || dist > 180.0) { return; }
   let night = 1.0 - 0.85 * saturate(U2V.env0.w);
   let n = vis_car_norm(u4, -rel / dist, gn);
   let W = vec3f(0.299, 0.587, 0.114);
@@ -1015,8 +1046,9 @@ fn u2fx_find_light(lit: vec3f, alb: vec3f, rel: vec3f, u4: vec4f, gn: vec3f) {
     let q = d * d;
     add += (q.x * U2P.glow[select(0u, 1u, d.x < 0.0)].rgb + q.y * U2P.glow[select(2u, 3u, d.y < 0.0)].rgb + q.z * U2P.glow[select(4u, 5u, d.z < 0.0)].rgb) * night;
   }
-  U2FX_LIT = vec4f(k, 1.0);
+  U2FX_LIT = vec4f(k, select(1.0, 0.25, is_lens));                         // 0.25: known, but u2fx_relight leaves it alone
   U2FX_LIT_ADD = vec4f(u2fx_show(alb, max(u2fx_coloured(add), pool.w)) * add, swallow);
+  if (is_lens) { return; }
   let outc = u2fx_relight(lit);
   let al = dot(alb, W);
   if (own) {
@@ -1213,6 +1245,59 @@ fn u2fx_parallax(rel: vec3f, rw: vec3f, r_dir: vec3f) -> vec4f {
   return vec4f(u2fx_to_cube(u2fx_look(rel, rw)), 1.0);
 }
 
+// ---- Headlights ----
+// hd: headTex, headGlow, headRefl, headDepth (m)      he: headPattern, headSize (m), headBend, headFilm
+var<private> U2FX_RELIEF: vec3f;   // tilt of the pressed glass here, car-local, along the lens
+fn u2fx_is_head(kind: f32) -> bool { return (kind > 6.5 && kind < 7.5) || kind > 14.5; }   // housing, clear cover
+fn u2fx_lens_set() -> vec4f {      // like U2P.s, for the lamp being drawn
+  let S = U2P.s;
+  if (!u2fx_is_head(psc(24u).z)) { return S; }
+  let r = max(U2P.hd.z, 0.0);
+  return vec4f(1.45 * r, S.y, 0.9 * r, S.w);
+}
+fn u2fx_relief(lpos: vec3f, lfw: f32) -> vec3f {
+  let H = U2P.he;
+  let per = max(H.y, 0.001);
+  let fade = 1.0 - smoothstep(0.25, 0.6, lfw / per);                            // narrower than a pixel: leave it out
+  if (H.x < 0.5 || H.z <= 0.0 || fade <= 0.0) { return vec3f(0.0); }
+  // Ribs are counted outward and back at once, so they follow a headlight round the corner of the car
+  let across = vec3f(-0.7, select(-0.7, 0.7, lpos.y >= 0.0), 0.0);
+  let a0 = across - U2FX_LN * dot(across, U2FX_LN);
+  let a = a0 / max(length(a0), 1e-3);
+  let s = fract((abs(lpos.y) - lpos.x) * 0.7 / per) * 2.0 - 1.0;
+  if (H.x < 1.5) { return a * (s * fade); }
+  let b0 = vec3f(0.0, 0.0, 1.0) - U2FX_LN * U2FX_LN.z;
+  let b = b0 / max(length(b0), 1e-3);
+  let t = fract(lpos.z / per) * 2.0 - 1.0;
+  return (a * (sign(s) * smoothstep(0.35, 0.95, abs(s))) + b * (sign(t) * smoothstep(0.35, 0.95, abs(t)))) * fade;   // flat blocks with rounded edges
+}
+// The headlight's texture, seen through its lens. Called where the shader reads the texture, in uniform control flow
+fn u2fx_head_tex(t: vec4f, uv: vec2f, rel: vec3f, lpos: vec3f, lfw: f32) -> vec4f {
+  let dx = dpdx(uv);
+  let dy = dpdy(uv);
+  U2FX_RELIEF = vec3f(0.0);
+  let m = psc(24u);
+  if ((u32(max(m.x, 0.0) + 0.25) & 1u) == 0u || !u2fx_is_head(m.z) || !U2FX_FRAME_OK || U2P.hd.x < 0.0 || length(rel) < 0.02) { return t; }
+  U2FX_RELIEF = u2fx_relief(lpos, lfw);
+  let bend = max(U2P.he.z, 0.0);
+  let vl0 = u2fx_to_local(-normalize(rel));
+  if (!(length(vl0) > 1e-6)) { return t; }
+  let vl = normalize(vl0);
+  var d = vl * (-max(U2P.hd.w, 0.0) / max(abs(dot(vl, U2FX_LN)), 0.3)) - U2FX_RELIEF * (bend * 0.8 * U2P.he.y);
+  d -= U2FX_LN * dot(d, U2FX_LN);
+  let duv = dx * dot(d, U2FX_L2W[0]) + dy * dot(d, U2FX_L2W[1]);                // metres along the lens -> texture
+  let k = select(1.0, 1.0 + bend, dot(U2FX_RELIEF, U2FX_RELIEF) > 0.0);
+  let b = textureSampleGrad(tex1, smp1, uv + duv, dx * k, dy * k).rgb;
+  return vec4f(b * max(1.0 + 0.5 * bend * dot(U2FX_RELIEF, vl), 0.3), t.a);     // ribs turned toward you gather more light
+}
+// Colours of a thin film of varying thickness, seen at an angle
+fn u2fx_film(lpos: vec3f, ndv: f32) -> vec3f {
+  let thick = 1.9 + 0.45 * sin(lpos.z * 13.0 + abs(lpos.y) * 5.0 - lpos.x * 3.0) + 0.15 * sin(abs(lpos.y) * 17.0 - lpos.z * 7.0);
+  let path = thick * sqrt(max(1.0 - (1.0 - ndv * ndv) / 1.77, 0.0));
+  let streak = 0.35 + 0.65 * smoothstep(-0.2, 0.9, sin(lpos.z * 9.0 + lpos.x * 6.0 + ndv * 7.0));   // strong in a few bands only
+  return 1.0 + 0.7 * streak * cos(6.2831853 * path * vec3f(1.0, 1.21, 1.46));
+}
+
 // ---- Taillights with depth ----
 // Wraps the port's lamp shading for taillights: splits its glow into running vs brake parts, then
 // re-shapes them as emitters set back behind the lens (parallax), aimed rearward (collimation),
@@ -1221,11 +1306,13 @@ fn u2fx_lamp(rel: vec3f, u0: vec4f, n: vec3f, rw: vec3f, c: vec3f, tex: vec3f, m
   U2FX_LPOS = lpos;
   // Clear plastic lens: real reflections (same SSR/cubemap/history path as the paint) + light highlights
   var lens = vec3f(0.0);
-  let S = U2P.s;
+  let S = u2fx_lens_set();
+  let head = u2fx_is_head(m.z) && U2P.hd.x >= 0.0;
   if (S.x > 0.0 || S.z > 0.0) {
     let F = S.y + (1.0 - S.y) * f5;
     if (S.x > 0.0) { lens += U2FX_ENV * (F * S.x); }
     if (S.z > 0.0) { lens += U2FX_HL * S.z; }
+    if (head) { lens *= mix(vec3f(1.0), u2fx_film(lpos, ndv), saturate(U2P.he.w)); }
   }
   let O = U2P.o;
   let Q = U2P.p;
@@ -1239,11 +1326,20 @@ fn u2fx_lamp(rel: vec3f, u0: vec4f, n: vec3f, rw: vec3f, c: vec3f, tex: vec3f, m
   for (var k = 0; k < 3; k++) {
     var mk = m;
     if (k > 0) {
-      if (!split) { break; }
-      mk.w = select(0.0, 2.0, rev_leg);          // brake off (keeps the reverse-light flag)
+      if (!split && (!head || k > 1)) { break; }
+      if (head) { mk.y = 0.0; } else { mk.w = select(0.0, 2.0, rev_leg); }   // headlight off, or brake off (keeps the reverse-light flag)
     }
     if (k > 1) { mk.y = 0.0; }                   // running light off too
     lit[k] = vis_car_lamp(c, tex, mk, ndv, f5, lpos, day_k, in_garage, sb);
+  }
+  // The texture gets the light the paint gets. Reverse and turn lights come with it out of vis_car_lamp, so only its own share changes
+  var under = c;
+  if (U2FX_LIT.w > 0.1) { under = min(u2fx_show(c, U2FX_LIT_ADD.w) * U2FX_LIT.rgb + U2FX_LIT_ADD.rgb, c); }   // only ever darker than the game's
+  if (head) {
+    let share = select(0.88, mix(0.92, 1.0, f5), m.z > 14.5);                    // as the game shows it
+    let bulb = smoothstep(0.72, 0.96, max(tex.r, max(tex.g, tex.b)));
+    let on = max(lit[0] - lit[1], vec3f(0.0)) * mix(max(U2P.hd.y, 0.0), 1.0, bulb);
+    return max(lit[1] + (under * U2P.hd.x - c) * share, vec3f(0.0)) + on + lens;
   }
   let full = lit[0] + lens;
   if (!split) { return full; }
@@ -1317,7 +1413,8 @@ fn u2fx_lamp(rel: vec3f, u0: vec4f, n: vec3f, rw: vec3f, c: vec3f, tex: vec3f, m
   em = em * vec3f(1.0, mix(0.55, 1.0, ax), mix(0.55, 1.0, ax));                       // off-axis: deeper red
   em = mix(em, vec3f(lum * 2.2, lum * 1.1, lum * 0.7), saturate(hot * Q.w));           // on-axis cores run hot
   if (u2fx_view(11.0)) { U2FX_DBG = vec4f(vec3f(pat * colm * wall) * vec3f(1.0, 0.6, 0.3), 2.0); }   // 11: lamp structure
-  return unlit + em + lens;
+  // The game shows at least 92% of the texture
+  return max(unlit + (under * max(U2P.glow[2].w, 0.0) - c) * 0.92, vec3f(0.0)) + em + lens;
 }
 
 // Entry point called in place of the port's clearcoat cubemap sample.
@@ -1889,19 +1986,27 @@ var<private> U2FX_UNDER: vec3f;    // the under-layer's reflection
 fn u2fx_heavy(rel: vec3f, u0: vec4f, v: vec3f, n: vec3f, rw: vec3f, lpos: vec3f, lfw: f32, wet: f32, tint: vec3f, gloss: f32, f5: f32, fin: f32, is_lamp: bool, is_spec: bool, in_garage: bool, look: bool, lod: f32) {
   let r_len = length(u0.xyz);
   let r_dir = select(vec3f(0.0, 0.0, 1.0), u0.xyz / max(r_len, 1e-4), r_len > 1e-4);
-  let S = U2P.s;
+  let S = u2fx_lens_set();
+  // Pressed headlight glass breaks up what it mirrors
+  var rwb = rw;
+  var nb = n;
+  if (is_lamp && dot(U2FX_RELIEF, U2FX_RELIEF) > 0.0) {
+    let tilt = u2fx_to_world(U2FX_RELIEF) * (0.25 * max(U2P.he.z, 0.0));
+    rwb = normalize(rw + 2.0 * tilt);
+    nb = normalize(n + tilt);
+  }
   U2FX_FILM = 0.0;
   U2FX_MUD = 0.0;
   if (!is_lamp && !in_garage) { u2fx_find_dirt(rel, lpos, n, lfw, wet); }
   let clean = 1.0 - saturate(U2FX_FILM * U2P.y.y);
   if (select(look, S.x > 0.0, is_lamp)) {
-    U2FX_ENV = u2fx_refl(rel, rw, r_dir, n, lpos, lfw, in_garage, select(lod, select(max(S.w, 0.0), 0.55, in_garage), is_lamp));
+    U2FX_ENV = u2fx_refl(rel, rwb, r_dir, n, lpos, lfw, in_garage, select(lod, select(max(S.w, 0.0), 0.55, in_garage), is_lamp));
     U2FX_ENV *= 0.25 + 0.75 * clean;
   }
   let glass = !is_lamp && !is_spec && fin > 4.5;
   let paint = !is_lamp && !is_spec && fin >= 0.5 && fin <= 3.5 && gloss >= 0.05;
   if (paint) { U2FX_UNDER = u2fx_under(rel, rw, n, r_dir, tint, gloss, f5, in_garage) * clean; }
-  if (glass || paint || (is_lamp && S.z > 0.0)) { U2FX_HL = u2fx_highlights(rel, n, select(1.0, gloss, paint) * clean); }
+  if (glass || paint || (is_lamp && S.z > 0.0)) { U2FX_HL = u2fx_highlights(rel, nb, select(1.0, gloss, paint) * clean); }
   // Matte paint, but not the wheels, which turn (they are measured from their own middle)
   let matte = !is_lamp && !is_spec && (fin < 0.5 || (fin <= 3.5 && gloss < 0.05)) && wet > 0.02 && !in_garage && !(length(lpos.xz) < 0.42 && abs(lpos.y) < 0.25);
   U2FX_TRACK = 0.0;
@@ -2916,6 +3021,16 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
       ]],
     },
     {
+      id: 'car-headlens',
+      requires: 'car-lamps',
+      label: 'ps_274_vis',
+      desc: 'Headlights: the texture seen through a thick or pressed lens',
+      edits: [[
+        't1 = vis_brake_blur(t1, tex1, smp1, tc1);',
+        (m) => m + '\n  t1 = u2fx_head_tex(t1, tc1, i.uv2.xyz, i.uv5.xyz, vis_lfw);',
+      ]],
+    },
+    {
       id: 'car-mark',
       requires: 'car-ssr',
       label: 'ps_274_vis',
@@ -2987,7 +3102,7 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.79';
+  const GM_VERSION = '0.83';
   // ---- cubemap direction check ----
   // The shader works the direction out by itself every frame. This only reads a few samples from our own buffer now and
   // then, to show in the tuner how well the game still follows the rule in u2fx_measure. Nothing here changes the picture.
@@ -3392,7 +3507,7 @@ fn pool_hue(road: vec3f) -> vec3f {
   // LIGHT.glow as the shader wants it: 6 x rgb-, held back when there is a lot of it
   function glowRows(t, light) {
     const v = Array.from({ length: 24 }, (_, i) => (i % 4 === 3 ? 0 : (light.glow?.[i] ?? 0) * t.glowLight));
-    return v.map((x, i) => (i === 3 ? t.headShadows : i === 7 ? t.paintFix : x / (1 + 0.7 * Math.max(...v.slice(i & ~3, (i & ~3) + 3)))));   // a street full of signs shouldn't bleach the paint
+    return v.map((x, i) => (i === 3 ? t.headShadows : i === 7 ? t.paintFix : i === 11 ? t.lensTex : x / (1 + 0.7 * Math.max(...v.slice(i & ~3, (i & ~3) + 3)))));   // a street full of signs shouldn't bleach the paint
   }
   // Returns what to do once the command list has been sent, if anything
   function lightTick(enc) {
@@ -3547,7 +3662,7 @@ fn pool_hue(road: vec3f) -> vec3f {
     for (const [hash, x] of fx.shaders) {
       if (want.test(String(x.label)) && /ibl_coat|in_garage|coat_|ssr|glass|blur_face/.test(x.code) || used.has(hash)) sources[`${x.label} ${hash}`] = x.code;
     }
-    const out = { version: GM_VERSION, loading: { now: Math.round(performance.now()), late: LATE.on, wanted: LATE.wanted, ready: LATE.ready, failed: LATE.failed, preparing: LATE.busy?.label ?? null, ...LOAD }, tune: TUNE.ssr, cubeShot: shot, lightLog: lightLogData(), speed: SPEED.result, resources: SSR.ver, shadows: SM.log, smoke: { ...FX.log, volume: { state: VOL.state, error: VOL.error, draws: VOL.draws, maps: VOL.maps, air: VOL.air, puffs: VOL.puffs, ...VOL.log, neonSheets: VOL.sheets, neonSeen: VOL.neonSeen, flushes: VOL.lastFlushes }, puffs: [...FX.groups.values()] }, neon: { roadBelowCar: LIGHT.road?.[0], lightAboveRoad: LIGHT.road?.[1] }, glows, ssr: SSR.log, live: !!ssrCurrentRes(), gpuErrors: SSR.fault, ua: navigator.userAgent, cube: fx.cubeInfo(),
+    const out = { version: GM_VERSION, loading: { now: Math.round(performance.now()), late: LATE.on, wanted: LATE.wanted, ready: LATE.ready, failed: LATE.failed, preparing: [...LATE.busy][0]?.label ?? null, ...LOAD }, tune: TUNE.ssr, cubeShot: shot, lightLog: lightLogData(), speed: SPEED.result, resources: SSR.ver, shadows: SM.log, smoke: { ...FX.log, volume: { state: VOL.state, error: VOL.error, draws: VOL.draws, maps: VOL.maps, air: VOL.air, puffs: VOL.puffs, ...VOL.log, neonSheets: VOL.sheets, neonSeen: VOL.neonSeen, flushes: VOL.lastFlushes }, puffs: [...FX.groups.values()] }, neon: { roadBelowCar: LIGHT.road?.[0], lightAboveRoad: LIGHT.road?.[1] }, glows, ssr: SSR.log, live: !!ssrCurrentRes(), gpuErrors: SSR.fault, ua: navigator.userAgent, cube: fx.cubeInfo(),
       page: document.querySelector('script[src*="main.js"]')?.src, shaderCount: fx.shaders.size, patchLog: fx.patchState(), shaders, sources };
     saveJson('u2fx-report.json', out);
     const msg = shot.faces ? `Report saved, cubemap captured ${Math.round(shot.filled * 100)}%` : 'Report saved, but no cubemap captured';
@@ -3859,6 +3974,8 @@ fn pool_hue(road: vec3f) -> vec3f {
       ...glowRows(t, LIGHT),
       t.neonBounce, t.dirtHaze, t.mud, t.mudSize,
       t.dirtShade, t.dirtRain, t.dirtWash > 0 ? 1 / (t.dirtWash * 60) : 0, 1 / (Math.max(t.dirtBuild, 1) * 60),
+      t.headTex, t.headGlow, t.headRefl, t.headDepth,
+      t.headPattern, t.headSize, t.headBend, t.headFilm,
     ]);
   }
   function ssrInit(dev) {
@@ -3894,8 +4011,8 @@ fn pool_hue(road: vec3f) -> vec3f {
     });
     SSR.sampler = dev.createSampler({ label: 'u2fx ssr smp', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
     // [your tweaks, the preset you compare with]
-    SSR.params = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params ${i}`, size: 752, usage: U.UNIFORM | U.COPY_DST }));
-    SSR.paramsOff = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params off ${i}`, size: 752, usage: U.UNIFORM | U.COPY_DST }));
+    SSR.params = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params ${i}`, size: 784, usage: U.UNIFORM | U.COPY_DST }));
+    SSR.paramsOff = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params off ${i}`, size: 784, usage: U.UNIFORM | U.COPY_DST }));
     SSR.probe = dev.createBuffer({ label: 'u2fx cube probe', size: PROBE_ALL, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
     SSR.dummyProbe = dev.createBuffer({ label: 'u2fx cube probe off', size: PROBE_ALL, usage: U.STORAGE });
     SSR.staging = [0, 1, 2, 3].map((i) => ({ busy: false, buf: dev.createBuffer({ label: `u2fx cube probe read ${i}`, size: PROBE_BYTES, usage: U.MAP_READ | U.COPY_DST }) }));
@@ -4306,7 +4423,7 @@ struct U2fxShadowV { @builtin(position) pos: vec4f, @location(0) q: vec3f }
     SM.sets = [0, 1].map((i) => dev.createBuffer({ label: `u2fx shadow settings ${i}`, size: 64, usage: B.UNIFORM | B.COPY_DST }));
     smPush();
     SM.readBgl = dev.createBindGroupLayout({ label: 'u2fx shadow read', entries: [{ binding: 0, visibility: F, buffer: ro }, { binding: 1, visibility: F, buffer: ro }, { binding: 2, visibility: F, buffer: { type: 'uniform' } }, { binding: 3, visibility: F, buffer: ro }, { binding: 4, visibility: F, buffer: ro }, { binding: 5, visibility: F, buffer: ro }, { binding: 6, visibility: F, buffer: { type: 'uniform' } }] });
-    SM.noLight = dev.createBuffer({ label: 'u2fx shadow no light', size: 752, usage: B.UNIFORM });
+    SM.noLight = dev.createBuffer({ label: 'u2fx shadow no light', size: 784, usage: B.UNIFORM });
     FX.none = dev.createBuffer({ label: 'u2fx no smoke', size: 512, usage: B.STORAGE });
     smBind();
     SM.drawBgl = dev.createBindGroupLayout({ label: 'u2fx shadow draw', entries: [{ binding: 0, visibility: V, buffer: ro }] });
@@ -6123,7 +6240,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     try { localStorage.setItem(SSR_SAVE_KEY, JSON.stringify(diff)); } catch { /* ignore */ }
   }
   // ---- per-car lamp profiles: lamp/bulb/groove/lens settings follow the car you drive ----
-  const LAMP_KEY = /^(lamp(?!Hold|Fade|Reach|Shadows|Light|Tint)|tailLevel|brakeLevel|bulb(?!Scope)|groove|lens)/;
+  const LAMP_KEY = /^(head(?!Shadows)|lamp(?!Hold|Fade|Reach|Shadows|Light|Tint)|tailLevel|brakeLevel|bulb(?!Scope)|groove|lens)/;
   const PROFILE_KEY = 'u2fx.lampProfiles';
   let profiles = {};
   try { profiles = JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'); } catch { profiles = {}; }
@@ -6152,13 +6269,14 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     const pr = profiles[model];
     if (pr) {
       const own = ssrClean(pr);
-      for (const k of lampKeys()) if (k in own) TUNE.ssr[k] = own[k];
+      for (const k of lampKeys()) TUNE.ssr[k] = own[k] ?? SSR_DEFAULTS[k];      // a setting newer than the profile starts at its default, not at the last car's value
       car.isNew = false;
       console.log(`[u2fx] lamp profile loaded for ${car.name}`);
     } else {
-      car.isNew = true;                       // start from the current settings, saved under this car from now on
+      car.isNew = true;                       // start from the defaults. The very first car keeps what was set before any car was known
+      if (Object.keys(profiles).length) for (const k of lampKeys()) TUNE.ssr[k] = SSR_DEFAULTS[k];
       profileSave(false);
-      console.log(`[u2fx] new lamp profile for ${car.name} (copied from current settings)`);
+      console.log(`[u2fx] new lamp profile for ${car.name}`);
     }
     ssrPush();
     ssrSave();
@@ -6182,6 +6300,14 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     const txt = '    ssr: ' + JSON.stringify(TUNE.ssr, null, 6).replace(/"(\w+)":/g, '$1:').replace(/\n}/, ',\n    },');
     console.log('[u2fx] paste this over the ssr: { ... } block in the script to make these the defaults:\n' + txt);
     return txt;
+  };
+  // The same as a file, for tools/apply-settings.js. Your car's taillights are in ssr, those of the other cars in lampProfiles
+  fx.settingsSave = () => {
+    const ssr = { ...(SPEED.mine ?? TUNE.ssr), debug: 0 };
+    const changed = Object.fromEntries(Object.keys(SSR_DEFAULTS).filter((k) => ssr[k] !== SSR_DEFAULTS[k]).map((k) => [k, { from: SSR_DEFAULTS[k], to: ssr[k] }]));
+    saveJson('u2fx-settings.json', { kind: 'u2fx settings', version: GM_VERSION, car: car.name, changed, ssr, lampProfiles: profiles });
+    const n = Object.keys(changed).length;
+    return `Settings saved, ${n} changed`;
   };
 
   // ---- bridge for the in-game tuner widget (dock widget posts messages to this page) ----
@@ -6213,7 +6339,11 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       case 'presetSave': cmpSave(); state(); break;
       case 'presetLoad': cmpLoad(); state(); break;
       case 'reset': fx.ssrReset(); state(); break;
-      case 'export': fx.ssrExport(); break;
+      case 'export': {
+        const text = fx.settingsSave();
+        try { ev.source?.postMessage({ __u2fx: 'exportText', text }, '*'); } catch { /* ignore */ }
+        break;
+      }
       case 'lightlog': {
         try { ev.source?.postMessage({ __u2fx: 'logText', text: lightLog() }, '*'); } catch { /* ignore */ }
         break;
@@ -6335,7 +6465,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     return mod;
   };
 
-  console.log('[u2fx] v0.79 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.83 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
   BOOT.ok = true;
   };
   try { start(); } catch (err) {
