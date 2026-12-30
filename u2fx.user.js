@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.83
+// @version      0.86
 // @description  Label-matched WGSL patches for car paint, glass, rain-on-glass, wet roads and car shadows.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
@@ -57,7 +57,7 @@
     // These are LIVE: change with __u2fx.ssrSet({ strength: 0.5 }) - no reload needed.
     ssr: {
       // Whole features on/off (see SWITCHES). Off keeps the settings below as they are
-      onReflect: 1, onLight: 1, onBounce: 1, onShadow: 1, onEdges: 1, onTail: 1, onHead: 1, onSmoke: 1, onSmokeLight: 1, onDrops: 1, onDirt: 1,
+      onReflect: 1, onLight: 1, onBounce: 1, onShadow: 1, onEdges: 1, onTail: 1, onHead: 1, onSmoke: 1, onSmokeLight: 1, onDrops: 1, onDirt: 1, onSpeakers: 1,
       enabled: 1,        // 0/1
       strength: 2.75,     // SSR confidence boost; 1 = normal, ~2 fills in faded hits; above ~2 changes nothing (full replace)
       gain: 1.15,         // brightness of SSR colour vs cubemap - tune if SSR looks too hot/dim
@@ -168,6 +168,7 @@
       selfShade: 0.91,    // how strongly cars shade themselves, e.g. under a spoiler
       selfAway: 0.6,     // how strongly panels that face away from the lamp go into shade, compared with a shadow
       paintFix: 1,       // bodies the game labels "no paint" although their texture is glossy: 0 leave flat, 1 treat car bodies as gloss paint, 2 everything glossy
+      speakers: 30,      // how far the speakers in your trunk move with the music (mm), 0 = off
       edgeWidth: 7,      // rounding of hard creases and panel ends on cars (mm), 0 = off
       edgeShine: 2,    // strength of the highlight on those rounded edges
       edgeFade: 14,      // how quickly it fades as an edge turns away from the camera
@@ -243,6 +244,7 @@
     onSmokeLight: { smokeLight: 0, smokeHide: 0 },
     onDrops: { dropsMode: 0 },
     onDirt: { dirt: 0, mud: 0 },
+    onSpeakers: { speakers: 0 },
   };
   const switched = (t) => {
     const off = Object.keys(SWITCHES).filter((k) => t[k] < 0.5);
@@ -287,6 +289,8 @@ fn u2fx_prev_eye() -> vec3f {
   return -(M[3].x * cross(y, w) + M[3].y * cross(w, x) + M[3].w * cross(x, y)) / select(det, 1e-6, abs(det) < 1e-6);
 }
 `;
+  // Speakers found in your trunk (SPK below). lv: how far the big and the small ones are pushed out right now (m)
+  const SPK_WGSL = /* wgsl */ `struct U2fxSpk { lv: vec4f, pad: array<vec4f, 15>, n: vec4u, s: array<vec4f, 48>, why: array<vec4u, 128>, dbg: array<vec4u, 32>, uv: array<vec4f, 32>, folk: vec4u, who: array<vec4u, 128> }      // folk.x: has anyone been seen. who: people, by the fingerprints of their models, four per drawer (the last 6 bits say which). From 64 on: ones a car has too, never people. s: middle + radius, direction + 1 for a small one, where the car's front is. why: per part, for test view 29`;
   const CAR_SSR_WGSL = /* wgsl */ `
 // ---- u2fx car SSR ----
 struct U2fxLight { pr: vec4f, ck: vec4f }
@@ -370,6 +374,8 @@ var<private> U2FX_FIXED: bool = false;   // this surface was turned into paint h
 var<private> U2FX_TIRE: bool = false;    // a tire of your car that arrived without the game's own rubber label (9)
 // Some cars arrive with all their labels in order. Then "no paint" is true (interior, trim) and nothing may be turned into paint.
 // u2fxProbe[12322].w = when your own car's body was last seen with its paint label
+// u2fxProbe[12321].y = when its fenders or bumpers were last seen glossy but labelled "no paint". That outweighs the other: add-on parts can
+// carry a paint label on a car whose body has none
 fn u2fx_own_spot(rel: vec3f) -> vec2f {                                    // metres along and beside your car's middle, far away if it isn't yours
   if (U2V.carPos.w <= 0.0) { return vec2f(99.0); }
   let q = rel - (U2V.carPos.xyz - U2V.cam.xyz);
@@ -380,14 +386,47 @@ fn u2fx_note_label(kind: f32, gloss: f32, rel: vec3f) {
   let px = vec2u(max(U2FX_FRAG, vec2f(0.0)));
   if (kind > 3.5 || gloss <= 0.18 || !U2FX_HAS_FRAG || px.x % 4u != 0u || px.y % 4u != 0u) { return; }
   let p = u2fx_own_spot(rel);
+  // Speaker cones carry a paint label of their own even when the body has none, so nothing in the trunk counts
+  if (p.y < 0.6 && dot(rel - (U2V.carPos.xyz - U2V.cam.xyz), U2V.carFwd.xyz) < -0.6) { return; }
   if (p.x < max(U2V.carFwd.w, 1.9) && p.y < 1.0) { u2fxProbe[12322u].w = U2P.w.z; }
 }
 fn u2fx_labels_fine() -> bool {
   let seen = u2fxProbe[12322u].w;
+  let bare = u2fxProbe[12321u].y;
+  if (bare > 0.0 && U2P.w.z >= bare && U2P.w.z - bare < 10.0) { return false; }
   return seen > 0.0 && U2P.w.z >= seen && U2P.w.z - seen < 10.0;
+}
+fn u2fx_note_bare(gloss: f32, rel: vec3f, lpos: vec3f) {
+  let px = vec2u(max(U2FX_FRAG, vec2f(0.0)));
+  if (gloss <= 0.18 || gloss >= 0.94 || !U2FX_HAS_FRAG || px.x % 4u != 0u || px.y % 4u != 0u) { return; }
+  if (length(lpos.xz) < 0.42 && abs(lpos.y) < 0.25) { return; }                  // a wheel
+  let p = u2fx_own_spot(rel);
+  if (p.x < max(U2V.carFwd.w, 1.9) && p.y < 1.0 && (p.y > 0.72 || p.x > 1.7)) { u2fxProbe[12321u].y = U2P.w.z; }
+}
+// The inside of your car: dashboard, seats, trim. The game has no label for it, only "no paint". So it goes by the place, and by the texture:
+// opaque all over, while paint keeps its shine in the alpha. No drops, dirt, wet shine or edge highlights there, but the light of the surroundings
+var<private> U2FX_INSIDE: bool = false;
+${SPK_WGSL}
+@group(3) @binding(11) var<uniform> U2SP: U2fxSpk;
+var<private> U2FX_SPK: f32 = 1.0;                                              // from our vertex shader: 2 on a cone
+// Skaters: the game draws people as painted bodywork. They get its plain look instead: no reflections, shine, drops or dirt
+fn u2fx_person() -> bool { return U2FX_SPK > 2.5; }
+fn u2fx_is_inside(gloss: f32, rel: vec3f, lpos: vec3f) -> bool {
+  let m = psc(24u);
+  let p = u2fx_own_spot(rel);
+  if (m.z >= 0.5 || (u32(max(m.x, 0.0) + 0.25) & 16u) != 0u || p.x > 1.5 || p.y > 0.85) { return false; }
+  if (p.x > 0.7 && p.y > 0.45 && length(lpos.xz) < 0.42 && abs(lpos.y) < 0.25) { return false; }    // a wheel, measured from its own middle
+  let eye = u2fx_own_spot(vec3f(0.0));
+  if (eye.x < 1.2 && eye.y < 0.7 && length(rel) < 0.95) { return true; }    // driver's view: gauges have see-through textures
+  return u2fx_labels_fine() || !u2fx_painted(gloss);
 }
 fn u2fx_fin(gloss: f32, rel: vec3f, lpos: vec3f) -> f32 {
   let m = psc(24u);
+  if (u2fx_person()) { U2FX_INSIDE = true; return 0.0; }
+  let speaker = U2FX_SPK > 1.99;
+  if (m.z < 0.5) { u2fx_note_bare(gloss, rel, lpos); }
+  U2FX_INSIDE = speaker || u2fx_is_inside(gloss, rel, lpos);
+  if (speaker || (U2FX_INSIDE && U2P.glow[1].w < 1.5)) { return m.z; }
   if (m.z >= 0.5) { u2fx_note_label(m.z, gloss, rel); }
   if (m.z >= 0.5 || gloss <= 0.18) { return m.z; }
   var body = (u32(max(m.x, 0.0) + 0.25) & 16u) != 0u;                 // the game's own mark for painted bodywork
@@ -439,7 +478,7 @@ fn u2fx_stock(lit_in: vec3f, gb: vec3f, noenv: vec3f, shine: vec3f, lpos: vec3f,
     lit += max(shine, vec3f(0.0)) * clamp(nz * S, -0.9, 2.0);
   }
   if (u2fx_in_garage()) { return lit; }
-  let keep = clamp(U2P.d.y, 0.0, 1.0);
+  let keep = select(clamp(U2P.d.y, 0.0, 1.0), 0.0, u2fx_person());
   return lit - max(gb - noenv, vec3f(0.0)) * (1.0 - keep);
 }
 
@@ -474,6 +513,36 @@ fn u2fx_bulb_overlay(lit: vec3f, lp: vec3f) -> vec3f {
   return col;
 }
 
+// The game numbers its parts anew in every picture, so the search and its test view tell them apart by their surface's settings
+fn u2fx_part_key() -> u32 { let q = bitcast<vec4u>(psc(24u)); var h = (q.x * 73856093u) ^ (q.y * 19349663u) ^ (q.z * 83492791u) ^ (q.w * 2654435761u); h = (h ^ (h >> 15u)) * 2246822519u; return (h ^ (h >> 13u)) & 4095u; }
+// Test views for the speakers, from this part's own coordinates. 25 = parts drawn separately, 26 = triangles, 27 = place on the texture, 28 = lines every 5 cm
+var<private> U2FX_DX: vec3f;
+var<private> U2FX_DY: vec3f;
+fn u2fx_part_view(lit: vec3f, at: vec3f, uv: vec2f) -> vec3f {
+  let k = u32(U2P.d.x + 0.5);
+  if (k == 29u) {                                                               // 29: speakers found, moving slowly. Others: how far the search got with this part
+    let shade = 0.35 + 0.65 * abs(normalize(cross(U2FX_DX, U2FX_DY) + vec3f(1e-20)).z);
+    if (u2fx_person()) { return vec3f(0.0, 0.9, 0.2) * shade; }                 // green: a person
+    if (U2FX_SPK > 1.99) { return vec3f(1.0, 0.0, 0.7) * shade; }
+    let key = u2fx_part_key();
+    let w = (U2SP.why[key >> 5u] >> vec4u(key & 31u)) & vec4u(1u);
+    if (U2FX_SPK > 0.99) { return vec3f(0.6) * shade; }                         // white: our vertex shader isn't used here
+    if (U2FX_SPK < 0.6) { return vec3f(0.0, 0.1, 0.8) * shade; }                // blue: doesn't count as your car
+    if (psc(24u).z < 0.5 || psc(24u).z > 3.5) { return vec3f(0.0, 0.5, 0.5) * shade; }      // teal: surface kind doesn't fit
+    if (w.x == 0u) { return vec3f(0.12) * shade; }                              // grey: too big, or not looked at
+    if (w.z == 0u) { return vec3f(0.5, 0.0, 0.8) * shade; }                     // purple: looked at, but turned down there
+    if (w.w == 0u) { return vec3f(0.7, 0.6, 0.0) * shade; }                     // yellow: no fan in it
+    return vec3f(0.9, 0.2, 0.0) * shade;                                        // orange: has a fan, but wrong shape or size
+  }
+  if (k < 25u || k > 28u) { return lit; }
+  let c = cross(U2FX_DX, U2FX_DY);
+  let n = c / max(length(c), 1e-12);
+  if (k == 25u) { return (0.15 + 0.85 * fract(vec3f(f32(PIDX % 1024u)) * vec3f(0.618034, 0.754878, 0.569840))) * (0.6 + 0.4 * abs(n.x)); }
+  if (k == 26u) { return n * 0.5 + 0.5; }
+  if (k == 27u) { let q = fract(uv); return vec3f(q, select(0.0, 1.0, fract(length(q - 0.5) * 10.0) < 0.15)); }
+  let w = abs(U2FX_DX) + abs(U2FX_DY);
+  return vec3f(0.08) + step(abs(fract(at * 20.0 + 0.5) - 0.5) / 20.0, w);
+}
 fn u2fx_view(k: f32) -> bool { return abs(U2P.d.x - k) < 0.5; }
 fn u2fx_debug(lit: vec3f) -> vec3f {
   let m = u32(U2P.d.x + 0.5);
@@ -1997,7 +2066,7 @@ fn u2fx_heavy(rel: vec3f, u0: vec4f, v: vec3f, n: vec3f, rw: vec3f, lpos: vec3f,
   }
   U2FX_FILM = 0.0;
   U2FX_MUD = 0.0;
-  if (!is_lamp && !in_garage) { u2fx_find_dirt(rel, lpos, n, lfw, wet); }
+  if (!is_lamp && !in_garage && !U2FX_INSIDE) { u2fx_find_dirt(rel, lpos, n, lfw, wet); }
   let clean = 1.0 - saturate(U2FX_FILM * U2P.y.y);
   if (select(look, S.x > 0.0, is_lamp)) {
     U2FX_ENV = u2fx_refl(rel, rwb, r_dir, n, lpos, lfw, in_garage, select(lod, select(max(S.w, 0.0), 0.55, in_garage), is_lamp));
@@ -2014,6 +2083,7 @@ fn u2fx_heavy(rel: vec3f, u0: vec4f, v: vec3f, n: vec3f, rw: vec3f, lpos: vec3f,
   U2FX_FILM *= 1.0 - 0.9 * U2FX_TRACK;
   if (u2fx_view(21.0)) { U2FX_DBG = vec4f(select(0.0, 1.0, fin < 0.5), gloss, select(0.0, 1.0, fin >= 0.5 && fin <= 3.5), 2.0); }      // 21: what the game says the surface is. red = no paint, blue = paint; plus green = glossy
   if (u2fx_view(22.0)) { let fl = u32(max(psc(24u).x, 0.0) + 0.25); U2FX_DBG = vec4f(select(0.05, 1.0, (fl & 16u) != 0u), select(0.05, 1.0, (fl & 32u) != 0u), select(0.05, 1.0, psc(24u).z < 0.5), 2.0); }   // 22: the game's marks. red = painted bodywork, green = metal or carbon, blue = labelled "no paint"
+  if (u2fx_view(24.0)) { U2FX_DBG = vec4f(select(vec3f(0.05, 0.1, 0.05), vec3f(1.0, 0.0, 0.8), U2FX_INSIDE), 2.0); }   // 24: pink = inside of your car
   if (u2fx_view(23.0)) { let top = f32(textureNumLevels(tex1) - 1u); U2FX_DBG = vec4f(textureSampleLevel(tex1, smp1, vec2f(0.5), top).a, top / 12.0, select(0.0, 1.0, fin >= 0.5 && fin <= 3.5), 2.0); }   // 23: average alpha of the texture, its number of smaller copies, blue = drawn as paint
   U2FX_MUD *= 1.0 - 0.5 * U2FX_TRACK;
 }
@@ -2813,7 +2883,9 @@ ${m}`,
         ],
         [ // The game's own first lines of vis_car_pbr (direction, wetness, kind of surface...), copied as they are, then our heavy work
           /\nfn vis_car_pbr\(([^)]*)\) -> vec3f \{\n((?:  [^\n]*\n)*?  let gloss_a = [^\n]*\n(?:  let is_matte_body = [^\n]*\n)?)/,
-          (m, args, head, _at, code) => {
+          (m0, args, head0, _at, code) => {
+            const dry = (t) => t.replace(/(let wet = select\([^\n]*?)in_garage \|\| /, '$1in_garage || U2FX_INSIDE || ');      // no rain inside your car
+            const m = dry(m0), head = dry(head0);
             // Dry matte parts and traffic never show a reflection: the port returns before using it
             const look = /let is_matte_body = /.test(head) && /if \(wet <= 0\.02\) \{ return c_cap; \}/.test(code) ? '!is_matte_body || wet > 0.02 || vinyl' : 'true';
             return `\nfn u2fx_once(${args}, vinyl: bool) {\n${head.replace(/return c;/g, 'return;')}  u2fx_heavy(u2, u0, v, n, rw, lpos, lfw, wet, t1.rgb, gloss_a, f5, fin, is_lamp, is_spec, in_garage, ${look}, ${LOD.expr});\n}${m}`;
@@ -2833,7 +2905,7 @@ ${m}`,
       edits: [
         [
           /\n(\s*)PIDX = i\.pidx;\n/,
-          (m, ind) => `${m}${ind}U2FX_FRAG = i.pos.xy;\n${ind}U2FX_HAS_FRAG = true;\n${ind}if (u2fx_hidden(i.uv2.xyz)) { discard; }\n`,
+          (m, ind) => `${m}${ind}U2FX_FRAG = i.pos.xy;\n${ind}U2FX_SPK = i.uv5.w;\n${ind}U2FX_DX = dpdx(i.uv5.xyz);\n${ind}U2FX_DY = dpdy(i.uv5.xyz);\n${ind}U2FX_HAS_FRAG = true;\n${ind}if (u2fx_hidden(i.uv2.xyz)) { discard; }\n`,
         ],
         [
           /\n(\s*)let vis_lfw = length\(fwidth\(i\.uv5\.xyz\)\);\n/,
@@ -2871,6 +2943,7 @@ fn u2fx_note_facing(rel: vec3f, u4: vec4f, gn: vec3f) {
   let od = textureDimensions(u2fxHistOutC);
   let px = vec2i(U2FX_FRAG);
   let dist = length(rel);
+  if (U2FX_INSIDE) { return; }                                                // no edge highlights there
   if (!U2FX_HAS_FRAG || !u2fx_solid(od) || any(px < vec2i(0)) || any(px >= vec2i(od)) || dist < 0.02 || dist > 79.0) { return; }
   var n = vis_car_norm(vec4f(0.0), -rel / dist, gn);                          // the flat polygon, turned to the camera...
   if (u4.w > 0.5 && dot(u4.xyz, u4.xyz) > 1e-5) { let s = normalize(u4.xyz); n = select(s, -s, dot(s, n) < 0.0); }    // ...tells which side of the smooth one is out
@@ -3038,6 +3111,10 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
       edits: [[   // the mark for "neither paint nor metal" is the one lamps have, and shadows leave lamps alone
         'gloss_tag, (cmfl & 16u) != 0u);',
         'gloss_tag, (cmfl & 16u) != 0u || U2FX_FIXED);',
+      ],
+      [   // people: the mark for unpainted metal (32), which gets shadows but no paint shine
+        'let cmfl = u32(max(psc(24u).x, 0.0) + 0.25);',
+        'let cmfl = select(u32(max(psc(24u).x, 0.0) + 0.25), (u32(max(psc(24u).x, 0.0) + 0.25) & ~16u) | 32u, u2fx_person());',
       ]],
     },
     {
@@ -3057,7 +3134,7 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
       desc: 'Debug views on the car',
       edits: [[
         /\n(\s*)lit_c = vis_car_brake\(lit_c, t1\.rgb, i\.uv1\.xy\);\n/,
-        (m, ind) => `${m}${ind}lit_c = u2fx_debug(lit_c);\n`,
+        (m, ind) => `${m}${ind}lit_c = u2fx_part_view(u2fx_debug(lit_c), i.uv5.xyz, i.uv1.xy);\n`,
       ]],
     },
     {
@@ -3102,7 +3179,7 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.83';
+  const GM_VERSION = '0.86';
   // ---- cubemap direction check ----
   // The shader works the direction out by itself every frame. This only reads a few samples from our own buffer now and
   // then, to show in the tuner how well the game still follows the rule in u2fx_measure. Nothing here changes the picture.
@@ -3293,7 +3370,7 @@ fn pool_hue(road: vec3f) -> vec3f {
       let own = dot(mine.rgb, W);
       let first = B[12321u].w < 0.5;
       let m = mix(B[12321u].x, own, select(1.0 - exp(-dt / 0.5), 1.0, first));    // the cubemap side is smoothed too
-      B[12321u] = vec4f(m, 0.0, 0.0, 1.0);
+      B[12321u] = vec4f(m, B[12321u].y, 0.0, 1.0);
       c.x = mix(c.x, clamp(road / m, 0.1, 10.0), select(k, 1.0, first));
     } else if (start) { c.x = 1.0; }
     c.y = mix(c.y, clamp(sides / road, 0.02, 2.0), k);
@@ -3662,7 +3739,7 @@ fn pool_hue(road: vec3f) -> vec3f {
     for (const [hash, x] of fx.shaders) {
       if (want.test(String(x.label)) && /ibl_coat|in_garage|coat_|ssr|glass|blur_face/.test(x.code) || used.has(hash)) sources[`${x.label} ${hash}`] = x.code;
     }
-    const out = { version: GM_VERSION, loading: { now: Math.round(performance.now()), late: LATE.on, wanted: LATE.wanted, ready: LATE.ready, failed: LATE.failed, preparing: [...LATE.busy][0]?.label ?? null, ...LOAD }, tune: TUNE.ssr, cubeShot: shot, lightLog: lightLogData(), speed: SPEED.result, resources: SSR.ver, shadows: SM.log, smoke: { ...FX.log, volume: { state: VOL.state, error: VOL.error, draws: VOL.draws, maps: VOL.maps, air: VOL.air, puffs: VOL.puffs, ...VOL.log, neonSheets: VOL.sheets, neonSeen: VOL.neonSeen, flushes: VOL.lastFlushes }, puffs: [...FX.groups.values()] }, neon: { roadBelowCar: LIGHT.road?.[0], lightAboveRoad: LIGHT.road?.[1] }, glows, ssr: SSR.log, live: !!ssrCurrentRes(), gpuErrors: SSR.fault, ua: navigator.userAgent, cube: fx.cubeInfo(),
+    const out = { version: GM_VERSION, loading: { now: Math.round(performance.now()), late: LATE.on, wanted: LATE.wanted, ready: LATE.ready, failed: LATE.failed, preparing: [...LATE.busy][0]?.label ?? null, ...LOAD }, tune: TUNE.ssr, speakers: { ...SPK.log, music: SPK.music }, cubeShot: shot, lightLog: lightLogData(), speed: SPEED.result, resources: SSR.ver, shadows: SM.log, smoke: { ...FX.log, volume: { state: VOL.state, error: VOL.error, draws: VOL.draws, maps: VOL.maps, air: VOL.air, puffs: VOL.puffs, ...VOL.log, neonSheets: VOL.sheets, neonSeen: VOL.neonSeen, flushes: VOL.lastFlushes }, puffs: [...FX.groups.values()] }, neon: { roadBelowCar: LIGHT.road?.[0], lightAboveRoad: LIGHT.road?.[1] }, glows, ssr: SSR.log, live: !!ssrCurrentRes(), gpuErrors: SSR.fault, ua: navigator.userAgent, cube: fx.cubeInfo(),
       page: document.querySelector('script[src*="main.js"]')?.src, shaderCount: fx.shaders.size, patchLog: fx.patchState(), shaders, sources };
     saveJson('u2fx-report.json', out);
     const msg = shot.faces ? `Report saved, cubemap captured ${Math.round(shot.filled * 100)}%` : 'Report saved, but no cubemap captured';
@@ -3741,10 +3818,13 @@ fn pool_hue(road: vec3f) -> vec3f {
   // ---- compare: your tweaks against the original game or a saved preset ----------
   // The game's own pipelines are kept next to the patched ones, so "original" really is the unmodded shader. For a split
   // screen every patched draw is made twice, each clipped to its own side. 0 = your tweaks, 1 = the other side, 2 = split.
-  const PRESET_KEY = 'u2fx.preset';
+  const PRESET_KEY = 'u2fx.preset';          // the only one there was before v0.85
+  const PRESETS_KEY = 'u2fx.presets';
   const CMP = {
     mode: 0, with: 'original', at: 0.5,
-    preset: null, savedAt: null, car: null,
+    list: [], used: null, before: null,        // saved presets { id, name, at, car, carName, placed, theirs, ssr }, the last one used, and the look before that
+    pick: null,                                // the one being compared with
+    get preset() { return this.list.find((p) => p.id === this.pick) ?? null; },
     code: new WeakMap(),        // patched GPUShaderModule -> the game's own descriptor of it
     recs: new Map(),            // patched pipeline -> { dev, desc, label, orig, state }
     waiting: 0, failed: 0,
@@ -3752,18 +3832,135 @@ fn pool_hue(road: vec3f) -> vec3f {
     whole(what) { return this.mode === 1 && this.with === what; },
     // Settings for the two buffers: yours, and the preset while it's being compared
     // As the switches leave them. Asked for many times per picture, so kept until ssrPush says something changed
-    sets() { return (this.now ??= [switched(TUNE.ssr), this.mode && this.with === 'preset' && this.preset ? switched(this.live()) : null]); },
-    // A debug view applies to both sides. Taillights belong to the car the preset was saved in, so on another car they stay yours
-    live() {
-      const own = this.car === car.model ? [] : lampKeys();
-      return { ...this.preset, ...Object.fromEntries(['debug', ...own].map((k) => [k, TUNE.ssr[k]])) };
+    sets() { return (this.now ??= [switched(TUNE.ssr), this.mode && this.with === 'preset' && this.preset ? switched(this.live(this.preset)) : null]); },
+    fits(p) { return p.car === car.model || (!!p.carName && p.carName === car.name); },
+    // What a preset looks like here and now. A debug view applies to both sides. Lamps belong to the car the preset was saved in, so on
+    // another car they stay yours. From someone else's preset the switches and ray steps are left out: those depend on the computer
+    live(p) {
+      const now = SPEED.mine ?? TUNE.ssr;
+      const own = !this.fits(p) ? lampKeys() : p.placed === false ? lampKeys().filter((k) => BULB_KEY.test(k)) : [];
+      if (p.theirs) own.push('steps', ...Object.keys(SWITCHES));
+      return { ...SSR_DEFAULTS, ...p.ssr, ...Object.fromEntries(['debug', ...own].map((k) => [k, now[k]])) };
     },
+    changed(p) { const now = SPEED.mine ?? TUNE.ssr, was = this.live(p); return Object.keys(SSR_DEFAULTS).filter((k) => was[k] !== now[k]).length; },
     side(mode) { return this.mode === mode ? this.sets()[1] : null; },
   };
-  try {
-    const p = JSON.parse(localStorage.getItem(PRESET_KEY) || 'null');
-    if (p?.ssr) { CMP.preset = { ...SSR_DEFAULTS, ...ssrClean(p.ssr) }; CMP.savedAt = p.at ?? null; CMP.car = p.car ?? null; }
-  } catch { /* ignore */ }
+  // ---- saved presets, and the files to share them ----
+  const presetName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const shortText = (s) => (typeof s === 'string' && s ? s.slice(0, 80) : null);
+  let presetIds = 0;
+  function presetMake(o) {           // from the saved list or a file: keep only what we know
+    if (!o || typeof o !== 'object' || !o.ssr || typeof o.ssr !== 'object') return null;
+    return { id: shortText(o.id) ?? `${Date.now().toString(36)}-${(++presetIds).toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: presetName(o.name) || 'Preset',
+      at: Number.isFinite(o.at) ? o.at : null, car: o.car == null ? null : String(o.car).slice(0, 80), carName: shortText(o.carName), placed: o.placed !== false, theirs: !!o.theirs,
+      ssr: { ...ssrClean(o.ssr), debug: 0 } };
+  }
+  function presetsRead() {           // again before every change: the game may be open in a second tab
+    try {
+      const all = localStorage.getItem(PRESETS_KEY);
+      if (all !== null) {
+        const o = JSON.parse(all);
+        CMP.list = (Array.isArray(o.list) ? o.list : []).map(presetMake).filter(Boolean);
+        CMP.used = o.used ?? null;
+        return;
+      }
+      const old = JSON.parse(localStorage.getItem(PRESET_KEY) || 'null');
+      if (old?.ssr) { const p = presetMake({ ...old, id: 'first', name: 'My preset' }); CMP.list = [p]; CMP.used = p.id; }
+    } catch { /* ignore */ }
+  }
+  presetsRead();
+  // Changes the list and saves it. If the browser won't keep it, nothing changes
+  function presetsChange(act) {
+    presetsRead();
+    const was = [CMP.list, CMP.used];
+    CMP.list = CMP.list.map((p) => ({ ...p }));
+    const done = act();
+    try { localStorage.setItem(PRESETS_KEY, JSON.stringify({ list: CMP.list, used: CMP.used })); } catch { [CMP.list, CMP.used] = was; return 'The browser has no room left, nothing was saved'; }
+    if (!CMP.preset) { CMP.pick = null; if (CMP.with === 'preset') { CMP.with = 'original'; CMP.mode = 0; } }
+    ssrPush();
+    return done;
+  }
+  function presetFree(name) {        // "Night", "Night (2)", ...
+    const base = presetName(name) || 'Preset', has = (n) => CMP.list.some((p) => p.name.toLowerCase() === n.toLowerCase());
+    let n = base;
+    for (let i = 2; has(n); i++) n = `${base} (${i})`;
+    return n;
+  }
+  const presetNow = () => ({ at: Date.now(), car: car.model, carName: car.name, placed: bulbsPlaced(), theirs: false, ssr: { ...(SPEED.mine ?? TUNE.ssr), debug: 0 } });
+  const presetGet = (id) => CMP.list.find((p) => p.id === id);
+  function presetSave(name, id) {    // with an id: replaces that one's settings
+    return presetsChange(() => {
+      const old = id && presetGet(id);
+      if (id && !old) return 'That preset is gone';
+      if (old) { Object.assign(old, presetNow()); CMP.used = old.id; return `"${old.name}" now has your current look`; }
+      const p = presetMake({ ...presetNow(), name: presetFree(name || 'My preset') });
+      CMP.list.push(p);
+      CMP.used = p.id;
+      return `Saved as "${p.name}"`;
+    });
+  }
+  const presetRename = (id, name) => presetsChange(() => {
+    const p = presetGet(id);
+    if (!p || !presetName(name) || presetName(name) === p.name) return '';
+    p.name = '';                     // its own old name isn't taken
+    p.name = presetFree(name);
+    return `Renamed to "${p.name}"`;
+  });
+  const presetDelete = (id) => presetsChange(() => {
+    const p = presetGet(id);
+    CMP.list = CMP.list.filter((x) => x !== p);
+    if (CMP.used === id) CMP.used = null;
+    return p ? `"${p.name}" deleted` : '';
+  });
+  function presetApply(p) {          // only what differs, so bulbs nobody placed don't count as placed
+    const to = CMP.live(p);
+    fx.ssrSet(Object.fromEntries(Object.entries(to).filter(([k, v]) => TUNE.ssr[k] !== v)), true);
+  }
+  function presetUse(id) {
+    if (SPEED.on) return '';
+    presetsRead();
+    const p = presetGet(id ?? CMP.used) ?? (id ? null : CMP.list[0]);
+    if (!p) return 'That preset is gone';
+    const before = { ...presetNow(), placed: true, used: CMP.used };
+    if (CMP.changed(p)) CMP.before = before;
+    presetsChange(() => { CMP.used = p.id; });
+    presetApply(p);
+    return `Using "${p.name}"`;
+  }
+  function presetBack() {
+    const b = CMP.before;
+    if (!b || SPEED.on) return '';
+    CMP.before = null;
+    presetsChange(() => { CMP.used = CMP.list.some((p) => p.id === b.used) ? b.used : null; });
+    presetApply(b);
+    return 'Back to the look you had before';
+  }
+  // One preset, or all of them without an id
+  function presetShare(id) {
+    presetsRead();
+    const list = id ? CMP.list.filter((p) => p.id === id) : CMP.list;
+    if (!list.length) return 'Nothing to save';
+    const slug = (id ? list[0].name : 'all presets').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'preset';
+    saveJson(`u2fx-${slug}.json`, { kind: 'u2fx presets', version: GM_VERSION, presets: list.map(({ name, at, car: c, carName, placed, ssr }) => ({ name, at, car: c, carName, placed, ssr })) });
+    return `Downloaded u2fx-${slug}.json`;
+  }
+  // Files from "Share" and from "Export my settings". Numbers far beyond anything a slider can reach are left out
+  function presetImport(str) {
+    let o;
+    try { o = JSON.parse(str); } catch { return 'That file can\'t be read. Pick a U2FX preset file (.json).'; }
+    const found = o?.kind === 'u2fx presets' && Array.isArray(o.presets) ? o.presets
+      : o?.kind === 'u2fx settings' ? [{ name: `Settings${shortText(o.car) ? ', ' + shortText(o.car) : ''}`, carName: o.car, ssr: o.ssr }] : null;
+    const list = (found ?? []).slice(0, 100).map((p) => presetMake({ ...p, id: null, theirs: true })).filter(Boolean);
+    for (const p of list) for (const [k, v] of Object.entries(p.ssr)) if (Math.abs(v) > 1000) delete p.ssr[k];
+    if (!list.some((p) => Object.keys(p.ssr).length > 1)) return 'There are no U2FX presets in that file.';
+    return presetsChange(() => {
+      const same = (a, b) => Object.keys(SSR_DEFAULTS).every((k) => (a.ssr[k] ?? SSR_DEFAULTS[k]) === (b.ssr[k] ?? SSR_DEFAULTS[k]));
+      const add = list.filter((p) => !CMP.list.some((q) => q.name === p.name && q.carName === p.carName && same(p, q)));
+      for (const p of add) { p.name = presetFree(p.name); CMP.list.push(p); }
+      return !add.length ? (list.length === 1 ? `You already have "${list[0].name}"` : 'You already have all of these')
+        : add.length === 1 ? `Added "${add[0].name}". Press Use to try it.` : `Added ${add.length} presets`;
+    });
+  }
   function cmpNote(pipe, dev, desc, late) {    // called for every pipeline the game makes
     const fm = desc?.fragment?.module;
     const own = fm && CMP.code.get(fm);
@@ -3785,7 +3982,8 @@ fn pool_hue(road: vec3f) -> vec3f {
       (p) => { rec.orig = p; }, (e) => { CMP.failed++; console.error('[u2fx] original version of', rec.label, 'failed:', e?.message ?? e); },
     ).finally(() => { CMP.waiting--; });
   }
-  function cmpSet({ mode, with: other, at } = {}) {
+  function cmpSet({ mode, with: other, at, id } = {}) {
+    if (other === 'preset') CMP.pick = (presetGet(id) ?? CMP.preset ?? presetGet(CMP.used) ?? CMP.list[0])?.id ?? null;
     if (other === 'original' || (other === 'preset' && CMP.preset)) CMP.with = other;
     if (mode === 0 || mode === 1 || mode === 2) CMP.mode = mode;
     if (Number.isFinite(at)) CMP.at = Math.min(0.95, Math.max(0.05, at));
@@ -3793,17 +3991,6 @@ fn pool_hue(road: vec3f) -> vec3f {
     if (CMP.mode && CMP.with === 'original') for (const rec of CMP.recs.values()) cmpOrig(rec);
     ssrPush();
   }
-  function cmpSave() {
-    CMP.preset = { ...TUNE.ssr, debug: 0 };
-    CMP.savedAt = Date.now();
-    CMP.car = car.model;
-    let kept = true;
-    try { localStorage.setItem(PRESET_KEY, JSON.stringify({ at: CMP.savedAt, car: CMP.car, ssr: CMP.preset })); } catch { kept = false; }
-    ssrPush();
-    console.log('[u2fx] preset saved');
-    return kept;
-  }
-  function cmpLoad() { if (CMP.preset) fx.ssrSet(CMP.live(), true); }
   // How the other side of the split draws with this pipeline: { pipe, i, bg }, or null if both sides are the same
   function cmpOther(rec, pipe, at, i, group) {
     if (CMP.mode !== 2 || !at || rec.label.startsWith('vis cube')) return null;     // the blurred cubemap is one picture for the whole screen
@@ -3890,7 +4077,13 @@ fn pool_hue(road: vec3f) -> vec3f {
       setTimeout(() => { LATE.busy.delete(rec); latePump(); if (LATE.hold.length && !LATE.queue.length && !LATE.busy.size) lateShow(); }, 50);     // lets a few pictures through in between
       return note;
     };
-    const fail = (e) => { late.state = 3; LATE.failed++; console.error('[u2fx] our version of', rec.label, 'failed, the game\'s own stays:', e?.message ?? e); done(false); };
+    const fail = (e) => {
+      if (rec.desc.vertex && SPK.mods.get(rec.desc.vertex.module) === late.desc.vertex?.module) {      // once more without the speakers, so they can't cost you the paint
+        spkFail(e?.message ?? e);
+        late.desc = { ...late.desc, vertex: rec.desc.vertex };
+        return void lateMake(rec);
+      }
+      late.state = 3; LATE.failed++; console.error('[u2fx] our version of', rec.label, 'failed, the game\'s own stays:', e?.message ?? e); done(false); };
     try {
       origCreateRenderPipelineAsync.call(dev, { ...late.desc, vertex: lateSwap(dev, late.desc, late.desc.vertex), fragment: lateSwap(dev, late.desc, late.desc.fragment) }).then((p) => {
         late.state = 2; LATE.ready++;
@@ -3996,7 +4189,7 @@ fn pool_hue(road: vec3f) -> vec3f {
     SSR.bgl = dev.createBindGroupLayout({
       label: 'u2fx car ssr bgl',
       entries: [
-        { binding: 0, visibility: F, buffer: { type: 'uniform' } },
+        { binding: 0, visibility: F | GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
         { binding: 1, visibility: F, sampler: { type: 'filtering' } },
         { binding: 2, visibility: F, texture: { sampleType: 'unfilterable-float' } },
         { binding: 3, visibility: F, texture: { sampleType: 'float' } },
@@ -4007,8 +4200,10 @@ fn pool_hue(road: vec3f) -> vec3f {
         { binding: 8, visibility: F, storageTexture: { access: 'write-only', format: 'rgba32float' } },
         { binding: 9, visibility: F, buffer: { type: 'storage' } },
         { binding: 10, visibility: F, buffer: { type: 'storage' } },
+        { binding: 11, visibility: F | GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
       ],
     });
+    SPK.buf = dev.createBuffer({ label: 'u2fx speakers', size: SPK_BYTES, usage: U.UNIFORM | U.STORAGE | U.COPY_DST | GPUBufferUsage.COPY_SRC });
     SSR.sampler = dev.createSampler({ label: 'u2fx ssr smp', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
     // [your tweaks, the preset you compare with]
     SSR.params = [0, 1].map((i) => dev.createBuffer({ label: `u2fx ssr params ${i}`, size: 784, usage: U.UNIFORM | U.COPY_DST }));
@@ -4080,6 +4275,7 @@ fn pool_hue(road: vec3f) -> vec3f {
     if (!SSR.dev || SSR.allOff || CMP.whole('original')) return;
     SM.log.frames++;
     dropTick();
+    spkTick();
     const enc = SSR.dev.createCommandEncoder({ label: 'u2fx frame' });
     if (SSR.hist) {                       // swap history: last frame's output becomes this frame's input
       SSR.parity = 1 - SSR.parity;
@@ -4113,6 +4309,7 @@ fn pool_hue(road: vec3f) -> vec3f {
         { binding: 8, resource: h.outP },
         { binding: 9, resource: { buffer: probe } },
         { binding: 10, resource: { buffer: h.facing } },
+        { binding: 11, resource: { buffer: SPK.buf } },
       ],
     });
   }
@@ -4437,6 +4634,7 @@ struct U2fxShadowV { @builtin(position) pos: vec4f, @location(0) q: vec3f }
     dev.addEventListener?.('uncapturederror', (ev) => {          // whatever a mistake of ours is about, that part stops at once, before the game gives up
       const msg = String(ev?.error?.message ?? '');
       if (/u2fx[ _]shadow/.test(msg) && !SM.off) smFail(msg);
+      if (/u2fx speaker/.test(msg)) spkFail(msg);
       if (/u2fx smoke/.test(msg) && !FX.off) fxFail(msg);
       if (/u2fx volume/.test(msg) && !VOL.off) volFail(msg);
     });
@@ -4470,6 +4668,882 @@ struct U2fxShadowV { @builtin(position) pos: vec4f, @location(0) q: vec3f }
     }).then((p) => { SM.log.pipelines++; return p; }));
     made.get(key).then((p) => { SM.pipes.set(pipe, { pipe: p }); }, (e) => { SM.log.unusable++; SM.log.error = String(e?.message ?? e).slice(0, 600); console.error('[u2fx] shadow pipeline failed:', e?.message ?? e); });
   }
+  // ---- speakers that move with the music -------------------------------------------------
+  // The game has no label for speakers. Their cones are fans of triangles around one middle point, in a part with a surface kind of its own.
+  // Every two seconds the small parts of your car are drawn once as points into a table on the graphics card (place -> how many triangles
+  // meet there). A compute shader picks the fans, and flat square ones next to them. The car's vertex shader then pushes what lies within a
+  // speaker's rim. Nothing of this comes back to the script. The beat is from the page's own audio feed (feeds.html), which carries levels only.
+  const SPK_BYTES = 256 + 16 + 48 * 16 + 2048 + 512 + 512 + 16 + 2048, SPK_SLOTS = 16384;
+  const SPK = {
+    buf: null, dev: null, off: false, trust: undefined, at: 0, mods: new WeakMap(), pipes: new WeakMap(), ids: new WeakMap(), idn: 0, looked: new Map(), who: null, find: null, table: null, asked: 0,
+    music: null, level: [0, 0], seen: 0, follow: [0, 1].map(() => ({ low: null, high: 0, env: 0 })), rest: true,
+    log: { state: 'waiting for a car', pipelines: 0, unusable: 0, scans: 0, draws: 0, audio: 0, error: null },
+  };
+  function spkFail(msg) {
+    if (SPK.off) return;
+    SPK.off = true;
+    SPK.log.state = 'off after an error';
+    SPK.log.error = String(msg).slice(0, 600);
+    console.error('[u2fx] speakers switched off:', msg);
+    try { SSR.dev.queue.writeBuffer(SPK.buf, 0, new Float32Array(SPK_BYTES / 4)); } catch { /* ignore */ }
+  }
+  // Where the game's vertex shader has its point (v0) and normal (v1) and hasn't used them yet. null if it doesn't look as expected
+  const SPK_AT = '  var oPos = vec4f(0.0, 0.0, 0.0, 1.0);\n';
+  function spkFits(code) {
+    return !!code && code.split(SPK_AT).length === 2 && code.includes('  oT5 = v0;') && /\bvar v0: vec4f;/.test(code) && /\bvar v1: vec4f;/.test(code) && !/@group\(3\)/.test(code)
+      && [['34', 'x'], ['35', 'y'], ['36', 'z']].every(([k, c]) => code.includes(`dot((v0), (K.c[kb + ${k}u]))); oT2.${c} = e.${c};`));
+  }
+  // Parts of one car can have zero points of their own (the cones do, the rubber around them belongs to the body). So speakers are kept in a frame
+  // all of them share: from the car's middle, forward, left and up along the part's own axes. The game keeps one half of a trunk and draws it again
+  // mirrored for the other side, so an axis can point the other way there. m: the three rows that take a part's points to the world, seen from the camera
+  const SPK_PLACE = /* wgsl */ `
+struct U2fxPlace { off: vec3f, front: vec3f, own: bool, F: vec3f, S: vec3f, U: vec3f }      // off, front: in the shared frame. F, S, U: its directions in the part's own axes
+fn u2fx_snap(v: vec3f) -> vec3f {                                              // the axis closest to it
+  let a = abs(v);
+  if (a.x >= a.y && a.x >= a.z) { return vec3f(select(1.0, -1.0, v.x < 0.0), 0.0, 0.0); }
+  if (a.y >= a.z) { return vec3f(0.0, select(1.0, -1.0, v.y < 0.0), 0.0); }
+  return vec3f(0.0, 0.0, select(1.0, -1.0, v.z < 0.0));
+}
+fn u2fx_to(at: U2fxPlace, v: vec3f) -> vec3f { return vec3f(dot(v, at.F), dot(v, at.S), dot(v, at.U)); }
+fn u2fx_back(at: U2fxPlace, v: vec3f) -> vec3f { return at.F * v.x + at.S * v.y + at.U * v.z; }
+fn u2fx_place(a: vec4f, b: vec4f, c: vec4f, car: vec4f, fwd: vec4f, cam: vec4f) -> U2fxPlace {
+  let o = vec3f(a.w, b.w, c.w) - (car.xyz - cam.xyz);
+  let f = normalize(vec3f(fwd.xy, 0.0) + vec3f(1e-6, 0.0, 0.0));
+  let beside = abs(o.x * f.y - o.y * f.x);
+  let front = a.xyz * f.x + b.xyz * f.y + c.xyz * f.z;
+  let left = b.xyz * f.x - a.xyz * f.y;
+  let F = u2fx_snap(front);
+  let S = u2fx_snap(left - F * dot(left, F));
+  let U = u2fx_snap(c.xyz - F * dot(c.xyz, F) - S * dot(c.xyz, S));
+  var at = U2fxPlace(vec3f(0.0), vec3f(0.0), car.w > 0.0 && length(o) < 3.2 && beside < 0.55, F, S, U);      // wheels sit further out
+  at.off = u2fx_to(at, a.xyz * o.x + b.xyz * o.y + c.xyz * o.z);
+  at.front = u2fx_to(at, front);
+  return at;
+}
+`;
+  // What a model is, whatever its pose and wherever it's kept: the places on the texture of a few of its points. Points are numbered from 0 in every
+  // object, so their numbers say nothing. Only for the game's shader as we know it; 0 = don't know
+  const spkMesh = (code) => (code.includes('fn u2fx_mesh(') ? '' : code.includes('  let KH = bitcast<vec4u>(K.c[kb]);\n  let B = KH.z + vid * KH.x;') && code.includes('ldf2(B + 28u)') && code.includes('fn ld32(a: u32) -> u32 {') ? /* wgsl */ `
+fn u2fx_mesh(iid: u32) -> u32 {
+  let H = bitcast<vec4u>(K.c[iid & 0xFFFu]);
+  var h = H.x * 2654435761u;
+  let u0 = vec2u(ld32(H.z + 28u), ld32(H.z + 32u));
+  var plain = true;                                                             // one spot of the texture all over: too many things look like that
+  for (var k = 0u; k < 6u; k++) {
+    let a = H.z + (k * k + k) / 2u * H.x + 28u;
+    let q = vec2u(ld32(a), ld32(a + 4u));
+    plain = plain && all(q == u0);
+    h = (h ^ q.x) * 2246822519u; h = h ^ (h >> 15u);
+    h = (h ^ q.y) * 3266489917u; h = h ^ (h >> 13u);
+  }
+  return select(max(h, 1u), 0u, plain);
+}
+` : '\nfn u2fx_mesh(iid: u32) -> u32 { return 0u; }\n');
+  function spkVertex(dev, vertex) {
+    const code = SM.vsCode.get(vertex?.module);
+    if (SPK.off || fx.disabled.has('car-shadows') || !spkFits(code)) return vertex;
+    let mod = SPK.mods.get(vertex.module);
+    if (!mod) {
+      mod = origCreateShaderModule.call(dev, { label: 'u2fx speaker car', code: code.replace(SPK_AT, () => `  u2fx_speak(&v0, &v1, K.c[kb + 34u], K.c[kb + 35u], K.c[kb + 36u], ${/fn vs_eval\(\w+: u32, (\w+): u32\)/.exec(code)?.[1] ?? '0u'});\n${SPK_AT}`).replace('  oT5 = v0;', '  oT5 = vec4f(v0.xyz, U2FX_SPK);') + spkMesh(code) + /* wgsl */ `
+${SPK_WGSL}
+struct U2fxSpkVis { a: array<vec4f, 204> }
+@group(3) @binding(0) var<uniform> U2SV: U2fxSpkVis;
+@group(3) @binding(11) var<uniform> U2SP: U2fxSpk;
+var<private> U2FX_SPK: f32 = 0.75;                                             // told to the fragment shader: 2 on a cone, 0.5 not your car, 3 a person
+${SPK_PLACE}
+fn u2fx_speak(p: ptr<function, vec4f>, nrm: ptr<function, vec4f>, a: vec4f, b: vec4f, c: vec4f, iid: u32) {
+  if (U2SP.folk.x != 0u) {
+    let me = u2fx_mesh(iid);
+    if (me != 0u && any(U2SP.who[me & 63u] == vec4u(me))) { U2FX_SPK = 3.0; return; }
+  }
+  let lv = U2SP.lv;
+  let at = u2fx_place(a, b, c, U2SV.a[31], U2SV.a[32], U2SV.a[28]);
+  if (!at.own) { U2FX_SPK = 0.5; return; }
+  for (var i = 0u; i < min(U2SP.n.x, 16u); i++) {
+    let C = U2SP.s[i * 3u];
+    let A = U2SP.s[i * 3u + 1u];
+    if (dot(at.front, U2SP.s[i * 3u + 2u].xyz) < 0.97) { continue; }            // turned another way: a wheel, an open lid
+    let d = u2fx_to(at, (*p).xyz) + at.off - C.xyz;
+    let h = dot(d, A.xyz);
+    let side = d - A.xyz * h;
+    let r = length(side) / C.w;
+    if (r > 1.3 || abs(h) > 0.35 * C.w + 0.02) { continue; }
+    if (r < 1.02) { U2FX_SPK = 2.0; }
+    let most = max(0.033, 0.6 * C.w);                                           // a small one can't come out as far as a big one
+    let push = clamp(select(lv.x, lv.y, A.w > 0.5), -most, most);
+    *p = vec4f((*p).xyz + u2fx_back(at, A.xyz) * (push * (1.0 - smoothstep(0.75, 1.3, r))), (*p).w);     // the rubber around the cone gives way
+    *nrm = vec4f(normalize((*nrm).xyz + u2fx_back(at, side) * (push * 0.8 / (C.w * C.w))), (*nrm).w);
+    return;
+  }
+}
+` });
+      checkCompiled(mod, 'speakers');
+      SPK.mods.set(vertex.module, mod);
+    }
+    return { ...vertex, module: mod };
+  }
+  // The car's parts as points: every use of a point in a triangle adds one to its place in the table
+  const SPK_ENTRY = 'struct U2fxSpkE { key: U, uses: U, part: U, x: U, y: U, z: U, nx: U, ny: U, nz: U, fx: U, fy: U, fz: U, first: U, tu: U, tv: U, kind: U }';
+  function spkPipe(dev, desc, pipe) {
+    if (SPK.off || SPK.pipes.has(pipe) || fx.disabled.has('car-shadows')) return;
+    SPK.pipes.set(pipe, null);
+    const ds = desc.depthStencil, text = SM.vsCode.get(desc.vertex?.module), fs = FX.code.get(desc.fragment?.module) ?? '';
+    const bgl0 = SSR.layoutBGLs.get(desc.layout)?.[0];
+    const one = (re) => fs.match(re)?.[0] ?? null;
+    const psc = [/^struct PSDraw \{[^\n]*\}$/m, /^@group\(0\) @binding\(\d+\) var<[^>]+> PD: [^\n]+;$/m, /^@group\(0\) @binding\(\d+\) var<[^>]+> PSC: [^\n]+;$/m, /^var<private> PIDX: u32;$/m, /^var<private> PBASE: u32;$/m, /^fn psc\(k: u32\) -> vec4f \{[^\n]*\}$/m].map(one);
+    const extra = ['PSDrawU', 'PSCU'].map((n) => one(new RegExp(`^struct ${n} \\{[^\\n]*\\}$`, 'm'))).filter(Boolean);
+    const base = one(/^  PBASE = PD[^\n]*;$/m);
+    if (!ds?.depthWriteEnabled || !bgl0 || (desc.primitive?.topology ?? 'triangle-list') !== 'triangle-list' || [...(desc.vertex.buffers ?? [])].length) return;
+    if (!spkFits(text) || !base || psc.includes(null)) { SPK.log.unusable++; return; }
+    SPK.numbered = text.includes('o.pidx = iid >> 12u;');
+    spkInit(dev);
+    const layoutId = (SM.ids.has(bgl0) || SM.ids.set(bgl0, SM.nextId++), SM.ids.get(bgl0));
+    let made = SPK.made.get(desc.vertex.module);
+    if (!made) SPK.made.set(desc.vertex.module, made = new Map());
+    const key = JSON.stringify([layoutId, desc.vertex.constants]);
+    if (!made.has(key)) {
+      const code = text.replace(SPK_AT, () => `  U2FX_P = v0.xyz; U2FX_N = v1.xyz; U2FX_A = K.c[kb + 34u]; U2FX_B = K.c[kb + 35u]; U2FX_C = K.c[kb + 36u];\n${SPK_AT}`).replace(/@vertex\s+fn/g, 'fn').replace(/^fn (\w+)\(([^{]*)\{/gm, (m, name, rest) => (/@builtin/.test(rest) ? `fn ${name}(${rest.replace(/@builtin\(\w+\)\s*/g, '')}{` : m));
+      const vsMod = origCreateShaderModule.call(dev, { label: 'u2fx speaker points', code: `var<private> U2FX_P: vec3f;
+var<private> U2FX_N: vec3f;
+var<private> U2FX_A: vec4f;
+var<private> U2FX_B: vec4f;
+var<private> U2FX_C: vec4f;
+${code}${spkMesh(code)}
+struct U2fxPt { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) p: vec3f, @location(1) @interpolate(flat) n: vec3f, @location(2) @interpolate(flat) i: u32, @location(3) @interpolate(flat) a: vec4f, @location(4) @interpolate(flat) b: vec4f, @location(5) @interpolate(flat) c: vec4f, @location(6) @interpolate(flat) v: u32, @location(7) @interpolate(flat) uv: vec2f, @location(8) @interpolate(flat) mesh: u32 }
+@vertex fn u2fx_points(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> U2fxPt {
+  let o = vs_eval(v, i);
+  return U2fxPt(vec4f(0.0, 0.0, 0.5, 1.0), U2FX_P, U2FX_N, o.pidx, U2FX_A, U2FX_B, U2FX_C, v, o.uv1.xy, u2fx_mesh(i));
+}
+` });
+      const fsMod = origCreateShaderModule.call(dev, { label: 'u2fx speaker points', code: `${[...extra, ...psc].join('\n')}
+${SPK_ENTRY.replace(/: U\b/g, ': atomic<u32>')}
+struct U2fxPt { @builtin(position) pos: vec4f, @location(0) @interpolate(flat) p: vec3f, @location(1) @interpolate(flat) n: vec3f, @location(2) @interpolate(flat) i: u32, @location(3) @interpolate(flat) a: vec4f, @location(4) @interpolate(flat) b: vec4f, @location(5) @interpolate(flat) c: vec4f, @location(6) @interpolate(flat) v: u32, @location(7) @interpolate(flat) uv: vec2f, @location(8) @interpolate(flat) mesh: u32 }
+struct U2fxSpkVis { a: array<vec4f, 204> }
+${SPK_PLACE}
+fn u2fx_part_key() -> u32 { let q = bitcast<vec4u>(psc(24u)); var h = (q.x * 73856093u) ^ (q.y * 19349663u) ^ (q.z * 83492791u) ^ (q.w * 2654435761u); h = (h ^ (h >> 15u)) * 2246822519u; return (h ^ (h >> 13u)) & 4095u; }
+@group(1) @binding(0) var<uniform> V: U2fxSpkVis;
+@group(1) @binding(1) var<storage, read_write> T: array<U2fxSpkE>;
+@fragment fn note(i: U2fxPt) -> @location(0) vec4f {
+  PIDX = i.i;
+${base}
+  let mat = u2fx_part_key();
+  let w = ${SPK_SLOTS}u + (mat >> 5u);
+  let bit = 1u << (mat & 31u);
+  atomicOr(&T[w].key, bit);
+  if (atomicLoad(&T[${SPK_SLOTS}u].x) == 3u) {                                       // looking for people: size of each object in its own frame, and its range of points
+    let b = i.i % 4096u;
+    atomicStore(&T[b].key, i.i + 1u); atomicAdd(&T[b].uses, 1u);
+    let lo = vec3u(vec3i(round(clamp(-i.p, vec3f(-50.0), vec3f(50.0)) * 1000.0)) + 100000);
+    let hi = vec3u(vec3i(round(clamp(i.p, vec3f(-50.0), vec3f(50.0)) * 1000.0)) + 100000);
+    atomicMax(&T[b].x, hi.x); atomicMax(&T[b].y, hi.y); atomicMax(&T[b].z, hi.z);
+    atomicMax(&T[b].nx, lo.x); atomicMax(&T[b].ny, lo.y); atomicMax(&T[b].nz, lo.z);
+    { let m = psc(24u); atomicStore(&T[b].kind, select(0u, 1u, abs(m.z - 1.0) < 0.5 && (u32(max(m.x, 0.0) + 0.25) & 16u) != 0u)); }     // people are marked as paint, wheels aren't
+    var h = (i.mesh ^ (i.i * 73856093u)) * 2654435761u;                             // its models: a person is drawn in a few pieces, each with its own
+    h = max(h ^ (h >> 15u), 1u);
+    for (var k = 0u; k < 32u && i.mesh != 0u; k++) {
+      let s = 4096u + (h + k) % 8192u;
+      var was = atomicLoad(&T[s].key);
+      if (was == 0u) { let r = atomicCompareExchangeWeak(&T[s].key, 0u, h); was = select(r.old_value, h, r.exchanged); }
+      if (was == h) {
+        atomicStore(&T[s].tu, i.mesh); atomicStore(&T[s].part, i.i + 1u);
+        atomicMax(&T[s].x, hi.x); atomicMax(&T[s].y, hi.y); atomicMax(&T[s].z, hi.z);
+        atomicMax(&T[s].nx, lo.x); atomicMax(&T[s].ny, lo.y); atomicMax(&T[s].nz, lo.z);
+        break;
+      }
+    }
+    return vec4f(0.0);
+  }
+  if (atomicLoad(&T[${SPK_SLOTS}u].x) == 2u) {                                       // only for fx.partLook: size of each object in its own frame, and its material values
+    let b = (i.i % 1200u) * 13u;
+    atomicStore(&T[b].key, i.i + 1u); atomicAdd(&T[b].uses, 1u);
+    atomicMax(&T[b].first, i.v); atomicMax(&T[b].tu, 0xFFFFFFFFu - i.v);
+    let lo = vec3u(vec3i(round(clamp(-i.p, vec3f(-50.0), vec3f(50.0)) * 1000.0)) + 100000);
+    let hi = vec3u(vec3i(round(clamp(i.p, vec3f(-50.0), vec3f(50.0)) * 1000.0)) + 100000);
+    atomicMax(&T[b].x, hi.x); atomicMax(&T[b].y, hi.y); atomicMax(&T[b].z, hi.z);
+    atomicMax(&T[b].nx, lo.x); atomicMax(&T[b].ny, lo.y); atomicMax(&T[b].nz, lo.z);
+    atomicStore(&T[b].fx, bitcast<u32>(length(i.a.xyz))); atomicStore(&T[b].fy, bitcast<u32>(length(i.b.xyz))); atomicStore(&T[b].fz, bitcast<u32>(length(i.c.xyz)));
+    { let c = bitcast<vec4u>(psc(0u)); atomicStore(&T[b + 1u].key, c.x); atomicStore(&T[b + 1u].uses, c.y); atomicStore(&T[b + 1u].part, c.z); atomicStore(&T[b + 1u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(1u)); atomicStore(&T[b + 1u].y, c.x); atomicStore(&T[b + 1u].z, c.y); atomicStore(&T[b + 1u].nx, c.z); atomicStore(&T[b + 1u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(2u)); atomicStore(&T[b + 1u].nz, c.x); atomicStore(&T[b + 1u].fx, c.y); atomicStore(&T[b + 1u].fy, c.z); atomicStore(&T[b + 1u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(3u)); atomicStore(&T[b + 1u].first, c.x); atomicStore(&T[b + 1u].tu, c.y); atomicStore(&T[b + 1u].tv, c.z); atomicStore(&T[b + 1u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(4u)); atomicStore(&T[b + 2u].key, c.x); atomicStore(&T[b + 2u].uses, c.y); atomicStore(&T[b + 2u].part, c.z); atomicStore(&T[b + 2u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(5u)); atomicStore(&T[b + 2u].y, c.x); atomicStore(&T[b + 2u].z, c.y); atomicStore(&T[b + 2u].nx, c.z); atomicStore(&T[b + 2u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(6u)); atomicStore(&T[b + 2u].nz, c.x); atomicStore(&T[b + 2u].fx, c.y); atomicStore(&T[b + 2u].fy, c.z); atomicStore(&T[b + 2u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(7u)); atomicStore(&T[b + 2u].first, c.x); atomicStore(&T[b + 2u].tu, c.y); atomicStore(&T[b + 2u].tv, c.z); atomicStore(&T[b + 2u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(8u)); atomicStore(&T[b + 3u].key, c.x); atomicStore(&T[b + 3u].uses, c.y); atomicStore(&T[b + 3u].part, c.z); atomicStore(&T[b + 3u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(9u)); atomicStore(&T[b + 3u].y, c.x); atomicStore(&T[b + 3u].z, c.y); atomicStore(&T[b + 3u].nx, c.z); atomicStore(&T[b + 3u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(10u)); atomicStore(&T[b + 3u].nz, c.x); atomicStore(&T[b + 3u].fx, c.y); atomicStore(&T[b + 3u].fy, c.z); atomicStore(&T[b + 3u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(11u)); atomicStore(&T[b + 3u].first, c.x); atomicStore(&T[b + 3u].tu, c.y); atomicStore(&T[b + 3u].tv, c.z); atomicStore(&T[b + 3u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(12u)); atomicStore(&T[b + 4u].key, c.x); atomicStore(&T[b + 4u].uses, c.y); atomicStore(&T[b + 4u].part, c.z); atomicStore(&T[b + 4u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(13u)); atomicStore(&T[b + 4u].y, c.x); atomicStore(&T[b + 4u].z, c.y); atomicStore(&T[b + 4u].nx, c.z); atomicStore(&T[b + 4u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(14u)); atomicStore(&T[b + 4u].nz, c.x); atomicStore(&T[b + 4u].fx, c.y); atomicStore(&T[b + 4u].fy, c.z); atomicStore(&T[b + 4u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(15u)); atomicStore(&T[b + 4u].first, c.x); atomicStore(&T[b + 4u].tu, c.y); atomicStore(&T[b + 4u].tv, c.z); atomicStore(&T[b + 4u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(16u)); atomicStore(&T[b + 5u].key, c.x); atomicStore(&T[b + 5u].uses, c.y); atomicStore(&T[b + 5u].part, c.z); atomicStore(&T[b + 5u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(17u)); atomicStore(&T[b + 5u].y, c.x); atomicStore(&T[b + 5u].z, c.y); atomicStore(&T[b + 5u].nx, c.z); atomicStore(&T[b + 5u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(18u)); atomicStore(&T[b + 5u].nz, c.x); atomicStore(&T[b + 5u].fx, c.y); atomicStore(&T[b + 5u].fy, c.z); atomicStore(&T[b + 5u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(19u)); atomicStore(&T[b + 5u].first, c.x); atomicStore(&T[b + 5u].tu, c.y); atomicStore(&T[b + 5u].tv, c.z); atomicStore(&T[b + 5u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(20u)); atomicStore(&T[b + 6u].key, c.x); atomicStore(&T[b + 6u].uses, c.y); atomicStore(&T[b + 6u].part, c.z); atomicStore(&T[b + 6u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(21u)); atomicStore(&T[b + 6u].y, c.x); atomicStore(&T[b + 6u].z, c.y); atomicStore(&T[b + 6u].nx, c.z); atomicStore(&T[b + 6u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(22u)); atomicStore(&T[b + 6u].nz, c.x); atomicStore(&T[b + 6u].fx, c.y); atomicStore(&T[b + 6u].fy, c.z); atomicStore(&T[b + 6u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(23u)); atomicStore(&T[b + 6u].first, c.x); atomicStore(&T[b + 6u].tu, c.y); atomicStore(&T[b + 6u].tv, c.z); atomicStore(&T[b + 6u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(24u)); atomicStore(&T[b + 7u].key, c.x); atomicStore(&T[b + 7u].uses, c.y); atomicStore(&T[b + 7u].part, c.z); atomicStore(&T[b + 7u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(25u)); atomicStore(&T[b + 7u].y, c.x); atomicStore(&T[b + 7u].z, c.y); atomicStore(&T[b + 7u].nx, c.z); atomicStore(&T[b + 7u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(26u)); atomicStore(&T[b + 7u].nz, c.x); atomicStore(&T[b + 7u].fx, c.y); atomicStore(&T[b + 7u].fy, c.z); atomicStore(&T[b + 7u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(27u)); atomicStore(&T[b + 7u].first, c.x); atomicStore(&T[b + 7u].tu, c.y); atomicStore(&T[b + 7u].tv, c.z); atomicStore(&T[b + 7u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(28u)); atomicStore(&T[b + 8u].key, c.x); atomicStore(&T[b + 8u].uses, c.y); atomicStore(&T[b + 8u].part, c.z); atomicStore(&T[b + 8u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(29u)); atomicStore(&T[b + 8u].y, c.x); atomicStore(&T[b + 8u].z, c.y); atomicStore(&T[b + 8u].nx, c.z); atomicStore(&T[b + 8u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(30u)); atomicStore(&T[b + 8u].nz, c.x); atomicStore(&T[b + 8u].fx, c.y); atomicStore(&T[b + 8u].fy, c.z); atomicStore(&T[b + 8u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(31u)); atomicStore(&T[b + 8u].first, c.x); atomicStore(&T[b + 8u].tu, c.y); atomicStore(&T[b + 8u].tv, c.z); atomicStore(&T[b + 8u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(32u)); atomicStore(&T[b + 9u].key, c.x); atomicStore(&T[b + 9u].uses, c.y); atomicStore(&T[b + 9u].part, c.z); atomicStore(&T[b + 9u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(33u)); atomicStore(&T[b + 9u].y, c.x); atomicStore(&T[b + 9u].z, c.y); atomicStore(&T[b + 9u].nx, c.z); atomicStore(&T[b + 9u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(34u)); atomicStore(&T[b + 9u].nz, c.x); atomicStore(&T[b + 9u].fx, c.y); atomicStore(&T[b + 9u].fy, c.z); atomicStore(&T[b + 9u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(35u)); atomicStore(&T[b + 9u].first, c.x); atomicStore(&T[b + 9u].tu, c.y); atomicStore(&T[b + 9u].tv, c.z); atomicStore(&T[b + 9u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(36u)); atomicStore(&T[b + 10u].key, c.x); atomicStore(&T[b + 10u].uses, c.y); atomicStore(&T[b + 10u].part, c.z); atomicStore(&T[b + 10u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(37u)); atomicStore(&T[b + 10u].y, c.x); atomicStore(&T[b + 10u].z, c.y); atomicStore(&T[b + 10u].nx, c.z); atomicStore(&T[b + 10u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(38u)); atomicStore(&T[b + 10u].nz, c.x); atomicStore(&T[b + 10u].fx, c.y); atomicStore(&T[b + 10u].fy, c.z); atomicStore(&T[b + 10u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(39u)); atomicStore(&T[b + 10u].first, c.x); atomicStore(&T[b + 10u].tu, c.y); atomicStore(&T[b + 10u].tv, c.z); atomicStore(&T[b + 10u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(40u)); atomicStore(&T[b + 11u].key, c.x); atomicStore(&T[b + 11u].uses, c.y); atomicStore(&T[b + 11u].part, c.z); atomicStore(&T[b + 11u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(41u)); atomicStore(&T[b + 11u].y, c.x); atomicStore(&T[b + 11u].z, c.y); atomicStore(&T[b + 11u].nx, c.z); atomicStore(&T[b + 11u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(42u)); atomicStore(&T[b + 11u].nz, c.x); atomicStore(&T[b + 11u].fx, c.y); atomicStore(&T[b + 11u].fy, c.z); atomicStore(&T[b + 11u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(43u)); atomicStore(&T[b + 11u].first, c.x); atomicStore(&T[b + 11u].tu, c.y); atomicStore(&T[b + 11u].tv, c.z); atomicStore(&T[b + 11u].kind, c.w); }
+    { let c = bitcast<vec4u>(psc(44u)); atomicStore(&T[b + 12u].key, c.x); atomicStore(&T[b + 12u].uses, c.y); atomicStore(&T[b + 12u].part, c.z); atomicStore(&T[b + 12u].x, c.w); }
+    { let c = bitcast<vec4u>(psc(45u)); atomicStore(&T[b + 12u].y, c.x); atomicStore(&T[b + 12u].z, c.y); atomicStore(&T[b + 12u].nx, c.z); atomicStore(&T[b + 12u].ny, c.w); }
+    { let c = bitcast<vec4u>(psc(46u)); atomicStore(&T[b + 12u].nz, c.x); atomicStore(&T[b + 12u].fx, c.y); atomicStore(&T[b + 12u].fy, c.z); atomicStore(&T[b + 12u].fz, c.w); }
+    { let c = bitcast<vec4u>(psc(47u)); atomicStore(&T[b + 12u].first, c.x); atomicStore(&T[b + 12u].tu, c.y); atomicStore(&T[b + 12u].tv, c.z); atomicStore(&T[b + 12u].kind, c.w); }
+    return vec4f(0.0);
+  }
+  let kind = psc(24u).z;
+  let car = V.a[31];
+  let at = u2fx_place(i.a, i.b, i.c, car, V.a[32], V.a[28]);
+  let q0 = u2fx_to(at, i.p) + at.off;
+  let wide = atomicLoad(&T[${SPK_SLOTS}u].x) != 0u;                               // only for fx.speakerPoints
+  if (!at.own || dot(q0, at.front) > select(0.3, -0.2, wide) || (wide && abs(q0.y) > 0.75)) { return vec4f(0.0); }                  // the trunk is behind the middle
+  atomicOr(&T[w].uses, bit);
+  if (kind < 0.5 || kind > 3.5) { if (!wide) { return vec4f(0.0); } } else { atomicOr(&T[w].part, bit); }
+  let part = (i.i & 0xFFFFFu) | (mat << 20u);
+  let q = bitcast<vec3u>(vec3i(round(q0 * 2000.0)));                              // where it is on the car: the mirrored half has the same own places                             // same place: within half a millimetre
+  var h = (q.x * 73856093u) ^ (q.y * 19349663u) ^ (q.z * 83492791u) ^ (i.i * 2654435761u);
+  h = (h ^ (h >> 15u)) * 2246822519u;
+  h = max(h ^ (h >> 13u), 1u);
+  var begin = (q.x * 73856093u) ^ (q.y * 19349663u) ^ (q.z * 83492791u);           // where to start looking doesn't depend on the part's number, or the order would change with it
+  begin = (begin ^ (begin >> 15u)) * 2246822519u;
+  begin = begin ^ (begin >> 13u);
+  for (var k = 0u; k < select(24u, 200u, wide); k++) {
+    let s = (begin + k) % ${SPK_SLOTS}u;
+    var was = atomicLoad(&T[s].key);
+    if (was == 0u) {
+      let r = atomicCompareExchangeWeak(&T[s].key, 0u, h);
+      if (r.exchanged) { was = h; } else if (r.old_value != 0u) { was = r.old_value; } else { continue; }
+    }
+    if (was != h) { continue; }
+    atomicAdd(&T[s].uses, 1u);
+    let o = bitcast<vec3u>(vec3i(round(at.off * 100.0)));                           // the same part drawn twice (mirrored or not): keep the two apart
+    let copy = (((o.x * 73856093u) ^ (o.y * 19349663u) ^ (o.z * 83492791u)) * 2654435761u) >> 19u;                                   // 13 bits, so a dozen items rarely share one
+    atomicMax(&T[s].first, (0x3FFFFu - (i.v & 0x3FFFFu)) | (copy << 18u) | select(0u, 0x80000000u, dot(cross(at.F, at.S), at.U) < 0.0));                                     // its number in the model: points of one shape follow each other
+    atomicStore(&T[s].tu, bitcast<u32>(i.uv.x)); atomicStore(&T[s].tv, bitcast<u32>(i.uv.y));
+    atomicStore(&T[s].kind, bitcast<u32>(kind));
+    atomicStore(&T[s].part, part);
+    let p = bitcast<vec3u>(q0);
+    let n = bitcast<vec3u>(u2fx_to(at, i.n));
+    let f = bitcast<vec3u>(at.front);
+    atomicStore(&T[s].fx, f.x); atomicStore(&T[s].fy, f.y); atomicStore(&T[s].fz, f.z);
+    atomicStore(&T[s].x, p.x); atomicStore(&T[s].y, p.y); atomicStore(&T[s].z, p.z);
+    atomicStore(&T[s].nx, n.x); atomicStore(&T[s].ny, n.y); atomicStore(&T[s].nz, n.z);
+    break;
+  }
+  return vec4f(0.0);
+}
+` });
+      made.set(key, origCreateRenderPipelineAsync.call(dev, {
+        label: 'u2fx speaker points',
+        layout: origCreatePipelineLayout.call(dev, { label: 'u2fx speaker points', bindGroupLayouts: [bgl0, SPK.bgl] }),
+        vertex: { module: vsMod, entryPoint: 'u2fx_points', ...(desc.vertex.constants ? { constants: desc.vertex.constants } : {}) },
+        fragment: { module: fsMod, entryPoint: 'note', targets: [{ format: 'r8unorm', writeMask: 0 }] },
+        primitive: { topology: 'point-list' },
+      }));
+    }
+    made.get(key).then((p) => { SPK.log.pipelines++; SPK.pipes.set(pipe, p); }, (e) => { SPK.log.unusable++; spkFail(e?.message ?? e); });
+  }
+  // People among the objects: upright, 1.4 to 2.3 m tall with the feet at zero, and much taller than wide. No car or car part is
+  const SPK_WHO_WGSL = /* wgsl */ `
+${SPK_ENTRY.replace(/: U\b/g, ': u32')}
+struct Found { n: vec4u, s: array<vec4f, 48>, why: array<vec4u, 128>, dbg: array<vec4u, 32>, uv: array<vec4f, 32>, folk: vec4u, who: array<vec4u, 128> }
+@group(0) @binding(0) var<storage, read> T: array<U2fxSpkE>;
+@group(0) @binding(1) var<storage, read_write> O: Found;
+@group(0) @binding(2) var<storage, read_write> L: array<u32>;
+fn size(i: u32) -> vec3f { return (vec3f(f32(T[i].x), f32(T[i].y), f32(T[i].z)) + vec3f(f32(T[i].nx), f32(T[i].ny), f32(T[i].nz)) - 200000.0) * 0.001; }
+// Often several people at once: the game gives all of them one number. Someone sitting reaches below zero, arms make the group wide
+fn person(i: u32) -> bool {
+  let e = size(i);
+  let feet = 100.0 - f32(T[i].nz) * 0.001;
+  let wide = max(e.x, e.y);
+  let mid = 0.0005 * abs(vec2f(f32(T[i].x), f32(T[i].y)) - vec2f(f32(T[i].nx), f32(T[i].ny)));
+  return T[i].kind == 1u && T[i].uses >= 1000u && e.z >= 1.5 && e.z <= 2.3 && e.z >= 1.1 * wide && wide >= 0.25 && abs(feet) <= 0.27 && mid.x <= 0.25 && mid.y <= 0.4;
+}
+fn fits(s: u32, down: f32) -> bool {                                               // could this piece by itself be part of a person
+  let hi = vec3f(f32(T[s].x), f32(T[s].y), f32(T[s].z)) * 0.001 - 100.0;
+  let lo = 100.0 - vec3f(f32(T[s].nx), f32(T[s].ny), f32(T[s].nz)) * 0.001;
+  return all(hi <= vec3f(1.2, 1.2, 2.3)) && all(lo >= vec3f(-1.2, -1.2, -down));
+}
+@compute @workgroup_size(1) fn main() {
+  L[0] = 0u;
+  for (var pass_ = 0u; pass_ < 2u; pass_++) {                                       // first what can't be one: a model that reaches too far is never a person again
+    for (var s = 4096u; s < 12288u; s++) {
+      if (T[s].key == 0u) { continue; }
+      let i = (T[s].part - 1u) % 4096u;
+      if (T[i].key != T[s].part) { continue; }
+      let mesh = T[s].tu;
+      let d = mesh & 63u;
+      if (pass_ == 0u) {                                                            // by its own size, not its object's: the game sometimes puts several things under one number
+        if (fits(s, 1.2)) { continue; }
+        for (var k = 0u; k < 4u; k++) { if (O.who[d][k] == mesh) { O.who[d][k] = 0u; O.who[64u + d][(mesh >> 6u) & 3u] = mesh; } }
+        continue;
+      }
+      if (!person(i) || !fits(s, 0.4) || any(O.who[d] == vec4u(mesh)) || any(O.who[64u + d] == vec4u(mesh))) { continue; }
+      var at = (mesh >> 6u) & 3u;                                                   // all four taken: someone has to go
+      for (var k = 0u; k < 4u; k++) { if (O.who[d][k] == 0u) { at = k; } }
+      O.who[d][at] = mesh;
+      O.folk.x = 1u;
+    }
+  }
+}
+`;
+  const SPK_FIND_WGSL = /* wgsl */ `
+${SPK_ENTRY.replace(/: U\b/g, ': u32')}
+struct Found { n: vec4u, s: array<vec4f, 48>, why: array<vec4u, 128>, dbg: array<vec4u, 32>, uv: array<vec4f, 32> }      // uv: place on the texture, 16 found ones, then 16 flat shapes on cars without any. dbg: how far each candidate got, counts only
+fn step(k: u32, v: u32) { if (k >= 1u && k <= 32u) { O.dbg[k - 1u].z = v; } }
+@group(0) @binding(0) var<storage, read> T: array<U2fxSpkE>;
+@group(0) @binding(1) var<storage, read_write> O: Found;
+@group(0) @binding(2) var<storage, read_write> L: array<u32>;      // slots in use
+fn at(i: u32) -> vec3f { return bitcast<vec3f>(vec3u(T[L[i]].x, T[L[i]].y, T[L[i]].z)); }
+fn nrm(i: u32) -> vec3f { return bitcast<vec3f>(vec3u(T[L[i]].nx, T[L[i]].ny, T[L[i]].nz)); }
+var<private> N: u32 = 0u;
+var<private> S: array<vec4f, 96>;
+fn front(i: u32) -> vec3f { return bitcast<vec3f>(vec3u(T[L[i]].fx, T[L[i]].fy, T[L[i]].fz)); }
+fn outward(axis: vec3f, i: u32) -> vec3f {                                      // the way the surface looks
+  let k = dot(axis, nrm(i));
+  return axis * select(1.0, -1.0, k < 0.0);
+}
+var<private> UV: array<vec4f, 32>;
+fn grow(box: vec4f, i: u32) -> vec4f { let q = bitcast<vec2f>(vec2u(T[L[i]].tu, T[L[i]].tv)); return vec4f(min(box.xy, q), max(box.zw, q)); }
+fn picture(box: vec4f) -> bool {                                                // a speaker's picture on the texture is as wide as high. Amplifiers and screens have long ones, a crossover or a switched-off screen a dot
+  let s = box.zw - box.xy;
+  return all(box == vec4f(0.0)) || (min(s.x, s.y) > 0.08 && max(s.x, s.y) < 0.35 && max(s.x, s.y) < 1.15 * min(s.x, s.y));      // all zero: the part has no texture, nothing to go by
+}
+var<private> good: array<bool, 32>;
+var<private> mixed: array<bool, 32>;                                           // the whole speaker box in one part: cones, panels, screens
+var<private> flats: array<bool, 32>;                                           // flat shapes found in this part
+fn known(c: vec3f, r: f32) -> bool {
+  for (var i = 0u; i < N; i++) { if (length(S[i * 3u].xyz - c) < 0.6 * max(S[i * 3u].w, r)) { return true; } }
+  return false;
+}
+fn taken(p: vec3f) -> bool {                                                    // belongs to a speaker already found
+  for (var i = 0u; i < N; i++) { if (length(S[i * 3u].xyz - p) < 1.12 * S[i * 3u].w) { return true; } }
+  return false;
+}
+fn add(c: vec3f, r: f32, axis: vec3f, f: vec3f) {
+  if (N >= 32u || r < 0.035 || r > 0.25 || known(c, r)) { return; }
+  S[N * 3u] = vec4f(c, r);
+  S[N * 3u + 1u] = vec4f(axis, select(0.0, 1.0, r < 0.085));
+  S[N * 3u + 2u] = vec4f(f, 0.0);
+  N++;
+}
+@compute @workgroup_size(1) fn main() {
+  var n = 0u;
+  // Cones are a small part made of nothing else. Big parts (the body, with its round holes and caps) are left out from the start
+  for (var i = 0u; i < 4096u; i++) { L[${SPK_SLOTS}u + i] = 0u; }
+  for (var i = 0u; i < ${SPK_SLOTS}u; i++) { if (T[i].key != 0u) { L[${SPK_SLOTS}u + (T[i].part & 4095u)]++; } }
+  for (var i = 0u; i < ${SPK_SLOTS}u; i++) { if (T[i].key != 0u && L[${SPK_SLOTS}u + (T[i].part & 4095u)] <= 600u) { L[n] = i; n++; } }
+  for (var i = 0u; i < 128u; i++) { let w = T[${SPK_SLOTS}u + i]; O.why[i] = vec4u(w.key, w.uses, w.part, 0u); }
+  var parts: array<u32, 32>;
+  var tried = 0u;
+  for (var i = 0u; i < 32u; i++) { O.dbg[i] = vec4u(0u); }
+  for (var i = 0u; i < n; i++) {
+    if (T[L[i]].uses < 10u || N >= 32u) { continue; }                               // many triangles meet here
+    let c = at(i);
+    let part = T[L[i]].part;
+    O.why[part >> 25u].w |= 1u << ((part >> 20u) & 31u);
+    tried++;
+    if (tried <= 32u) { O.dbg[tried - 1u] = vec4u(part, T[L[i]].uses, 1u, L[${SPK_SLOTS}u + (part & 4095u)]); }
+    var near = 1e9;
+    for (var k = 0u; k < n; k++) { if (k != i && T[L[k]].part == part) { let d = length(at(k) - c); if (d > 0.002) { near = min(near, d); } } }
+    step(tried, 2u + (u32(near * 1000.0) << 8u));
+    if (near > 0.25) { continue; }
+    var rim = 0u;
+    var sum = 0.0;
+    var turn = vec3f(0.0);
+    for (var k = 0u; k < n; k++) {                                                 // a full ring of points around it, about equally far away
+      if (k == i || T[L[k]].part != part) { continue; }
+      let v = at(k) - c;
+      let d = length(v);
+      if (d < 0.002 || d > near * 1.15) { continue; }
+      rim++; sum += d; turn += v;
+    }
+    step(tried, 3u + (rim << 8u));
+    if (rim < 8u) { continue; }
+    let mid = turn / f32(rim);                                                     // the rim's own middle: straight above or below the fan's
+    var axis = vec3f(0.0);
+    var first = vec3f(0.0);
+    for (var k = 0u; k < n; k++) {
+      if (k == i || T[L[k]].part != part) { continue; }
+      let v = at(k) - c;
+      let d = length(v);
+      if (d < 0.002 || d > near * 1.15) { continue; }
+      if (dot(first, first) == 0.0) { first = v - mid; continue; }
+      let x = cross(first, v - mid);
+      axis += x * select(1.0, -1.0, dot(x, axis) < 0.0);
+    }
+    if (dot(axis, axis) < 1e-12) { continue; }
+    axis = outward(normalize(axis), i);
+    let mean = sum / f32(rim);
+    step(tried, 4u + (u32(1000.0 * length(mid) / mean) << 8u));
+    if (length(mid - axis * dot(mid, axis)) > 0.2 * mean || abs(dot(mid, axis)) > 0.6 * mean) { continue; }
+    var flat_ = true;
+    for (var k = 0u; k < n; k++) {
+      if (k == i || T[L[k]].part != part) { continue; }
+      let v = at(k) - c;
+      let d = length(v);
+      if (d >= 0.002 && d <= near * 1.15 && abs(dot(v - mid, axis)) > 0.25 * mean) { flat_ = false; }
+    }
+    step(tried, 5u + (u32(mean * 1000.0) << 8u));
+    if (!flat_) { continue; }
+    let had = N;
+    add(c, mean, axis, front(i));
+    step(tried, 6u + (u32(mean * 1000.0) << 8u));
+    if (N > had) {
+      var box = vec4f(1e9, 1e9, -1e9, -1e9);
+      for (var k = 0u; k < n; k++) { if (T[L[k]].part == part && length(at(k) - c) <= near * 1.15) { box = grow(box, k); } }
+      UV[had] = box;
+    }
+    if (N > had) { parts[had] = part; step(tried, 7u + (u32(mean * 1000.0) << 8u)); }
+  }
+  let raw = N;
+  var keep = 0u;
+  for (var i = 0u; i < N; i++) {                                                   // does this part consist of speakers? Room for some square ones too
+    var all = 0u;
+    var inside = 0u;
+    var cones = 0u;
+    for (var j = 0u; j < N; j++) { cones += select(0u, 1u, parts[j] == parts[i] && S[j * 3u].w >= 0.06); }
+    for (var k = 0u; k < n; k++) {
+      if (T[L[k]].part != parts[i]) { continue; }
+      all++;
+      for (var j = 0u; j < N; j++) { if (parts[j] == parts[i] && length(S[j * 3u].xyz - at(k)) < 1.12 * S[j * 3u].w) { inside++; break; } }
+    }
+    good[i] = inside * 4u >= all;
+    mixed[i] = !good[i];
+    good[i] = good[i] || (cones >= 3u && inside * 10u >= all);                      // several cones in one box
+  }
+  for (var i = 0u; i < N && keep < 16u; i++) {
+    if (!good[i]) { continue; }
+    S[keep * 3u] = S[i * 3u]; S[keep * 3u + 1u] = S[i * 3u + 1u]; S[keep * 3u + 2u] = S[i * 3u + 2u];
+    parts[keep] = parts[i];
+    UV[keep] = UV[i];
+    mixed[keep] = mixed[i];
+    flats[keep] = mixed[i];                                                        // only the careful search for flat ones there
+    keep++;
+  }
+  N = keep;
+  let fans = N;
+  for (var o = 0u; o < fans; o++) {                                                // flat ones: 4 to 24 points in a row in the model, that belong to no fan
+    var done = false;
+    for (var k = 0u; k < o; k++) { done = done || parts[k] == parts[o]; }
+    if (done) { continue; }
+    var row: array<u32, 64>;
+    var m = 0u;
+    var last = 0xFFFFFFFFu;
+    for (var j = 0u; j < 64u; j++) {                                               // the next one in the model's order
+      var best = 0u;
+      var slot = 0u;
+      for (var k = 0u; k < n; k++) { let e = T[L[k]].first; if (T[L[k]].part == parts[o] && (!mixed[o] || T[L[k]].uses <= 2u) && e < last && e > best && !taken(at(k))) { best = e; slot = k; } }
+      if (best == 0u) { break; }
+      row[m] = slot; m++; last = best;
+    }
+    var j = 0u;
+    while (j + 4u <= m && N < 16u) {
+      if (taken(at(row[j]))) { j++; continue; }                                    // an inner edge of the last one
+      var used = 0u;
+      for (var len = 4u; len <= min(24u, m - j) && used == 0u; len++) {
+        if ((T[L[row[j]]].first ^ T[L[row[j + len - 1u]]].first) >= 0x40000u) { break; }     // another copy begins
+        if (mixed[o] && (len > 4u || T[L[row[j]]].first - T[L[row[j + len - 1u]]].first > 8u)) { break; }     // four corners right after each other, that touch nothing else
+        var mid = vec3f(0.0);
+        for (var k = 0u; k < len; k++) { mid += at(row[j + k]); }
+        mid /= f32(len);
+        var far = 0.0;
+        for (var k = 0u; k < len; k++) { far = max(far, length(at(row[j + k]) - mid)); }
+        if (far < 0.035 || far > 0.25) { continue; }
+        var axis = vec3f(0.0);
+        for (var k = 1u; k < len; k++) { let x = cross(at(row[j]) - mid, at(row[j + k]) - mid); axis += x * select(1.0, -1.0, dot(x, axis) < 0.0); }
+        if (dot(axis, axis) < 1e-12) { for (var k = 2u; k < len; k++) { let x = cross(at(row[j + 1u]) - mid, at(row[j + k]) - mid); axis += x * select(1.0, -1.0, dot(x, axis) < 0.0); } }
+        if (dot(axis, axis) < 1e-12) { continue; }
+        axis = outward(normalize(axis), row[j]);
+        var fits = true;
+        var edge = 0u;
+        for (var k = 0u; k < len && fits; k++) {
+          let v = at(row[j + k]) - mid;
+          if (abs(dot(v, axis)) > 0.35 * far) { fits = false; }
+          if (length(v) < 0.65 * far) { continue; }
+          edge++;
+          var twin = false;                                                        // each corner has one across
+          for (var q = 0u; q < len; q++) { if (length(at(row[j + q]) - mid + v) < 0.2 * far) { twin = true; break; } }
+          fits = twin;
+        }
+        if (mixed[o] && fits) {                                                    // about as wide as high: a cone, not a screen or a strip
+          let v = normalize(at(row[j]) - mid);
+          var wide = 0.0;
+          var across = 1u;                                                         // the opposite corner is the one furthest away
+          for (var k = 2u; k < 4u; k++) { if (length(at(row[j + k]) - at(row[j])) > length(at(row[j + across]) - at(row[j]))) { across = k; } }
+          for (var k = 1u; k < 4u; k++) { if (k != across) { wide = max(wide, abs(dot(v, normalize(at(row[j + k]) - mid)))); } }
+          fits = far > 0.05 && wide < 0.45;
+        }
+        if (fits && edge >= 4u) {
+          for (var k = 0u; k < N; k++) {                                           // the outer edge of one already found
+            if (k >= fans && far <= 0.25 && length(S[k * 3u].xyz - mid) < 0.3 * far) { S[k * 3u].w = max(S[k * 3u].w, far); used = len; }
+          }
+          let had = N;
+          var box = vec4f(1e9, 1e9, -1e9, -1e9);
+          for (var k = 0u; k < len; k++) { box = grow(box, row[j + k]); }
+          if (used == 0u && picture(box)) { add(mid, far, axis, front(row[j])); }
+          if (N > had) {
+            used = len;
+            UV[had] = box;
+          }
+          if (used > 0u) { for (var k = 0u; k < fans; k++) { flats[k] = flats[k] || parts[k] == parts[o]; } }
+        }
+      }
+      j += max(used, 1u);
+    }
+  }
+  for (var i = 0u; i < n && fans > 0u; i++) {                                      // flat square ones: four corners that belong to no fan
+    if (T[L[i]].uses > 8u || N >= 16u) { continue; }
+    let part = T[L[i]].part;
+    var ours = false;
+    for (var k = 0u; k < fans; k++) { ours = ours || (parts[k] == part && !flats[k]); }
+    let a = at(i);
+    if (!ours || taken(a)) { continue; }
+    var best = array<vec2f, 3>(vec2f(1e9, 0.0), vec2f(1e9, 0.0), vec2f(1e9, 0.0));
+    for (var k = 0u; k < n; k++) {
+      if (k == i || T[L[k]].part != part || taken(at(k))) { continue; }
+      let d = length(at(k) - a);
+      if (d < best[0].x) { best[2] = best[1]; best[1] = best[0]; best[0] = vec2f(d, f32(k)); }
+      else if (d < best[1].x) { best[2] = best[1]; best[1] = vec2f(d, f32(k)); }
+      else if (d < best[2].x) { best[2] = vec2f(d, f32(k)); }
+    }
+    if (best[2].x > 0.5) { continue; }
+    let b = at(u32(best[0].y)); let c = at(u32(best[1].y)); let e = at(u32(best[2].y));
+    let m = (a + b + c + e) * 0.25;
+    let r = vec4f(length(a - m), length(b - m), length(c - m), length(e - m));
+    let mean = dot(r, vec4f(0.25));
+    if (any(abs(r - mean) > vec4f(0.15 * mean)) || known(m, mean * 0.8)) { continue; }
+    let x1 = cross(a - m, b - m);
+    let x2 = cross(a - m, c - m);
+    let x = select(x2, x1, dot(x1, x1) > dot(x2, x2));
+    if (dot(x, x) < 1e-12) { continue; }
+    let axis = outward(normalize(x), i);
+    if (max(abs(dot(b - m, axis)), max(abs(dot(c - m, axis)), abs(dot(e - m, axis)))) > 0.3 * mean) { continue; }
+    let box = grow(grow(grow(grow(vec4f(1e9, 1e9, -1e9, -1e9), i), u32(best[0].y)), u32(best[1].y)), u32(best[2].y));
+    if (!picture(box)) { continue; }
+    if (N < 32u) { UV[N] = box; }
+    add(m, mean, axis, front(i));
+  }
+  for (var i = 0u; i < n && fans > 0u; i++) {                                      // the same with more points: cut corners, a middle point
+    if (T[L[i]].uses > 8u || N >= 16u) { continue; }
+    let part = T[L[i]].part;
+    var ours = false;
+    for (var k = 0u; k < fans; k++) { ours = ours || (parts[k] == part && !flats[k]); }
+    let a = at(i);
+    if (!ours || taken(a)) { continue; }
+    for (var size = 0.1; size < 0.55; size += 0.05) {                             // others may be close by, so start small
+    var m = vec3f(0.0);
+    var count = 0u;
+    for (var k = 0u; k < n; k++) { if (T[L[k]].part == part && !taken(at(k)) && length(at(k) - a) < size) { m += at(k); count++; } }
+    if (count < 4u || count > 40u) { continue; }
+    m /= f32(count);
+    var far = 0.0;
+    for (var k = 0u; k < n; k++) { if (T[L[k]].part == part && !taken(at(k)) && length(at(k) - a) < size) { far = max(far, length(at(k) - m)); } }
+    var edge = 0u;                                                                 // the outer points: all around, and flat
+    var mid = vec3f(0.0);
+    var first = vec3f(0.0);
+    var axis = vec3f(0.0);
+    for (var k = 0u; k < n; k++) {
+      let v = at(k) - m;
+      if (T[L[k]].part != part || taken(at(k)) || length(at(k) - a) >= size || length(v) < 0.65 * far) { continue; }
+      edge++; mid += v;
+      if (edge == 1u) { first = v; continue; }
+      let x = cross(first, v);
+      axis += x * select(1.0, -1.0, dot(x, axis) < 0.0);
+    }
+    if (edge < 4u || length(mid) > 0.2 * far * f32(edge) || dot(axis, axis) < 1e-12) { continue; }
+    mid = mid / f32(edge);
+    axis = outward(normalize(axis), i);
+    var even = true;
+    var box = vec4f(1e9, 1e9, -1e9, -1e9);
+    for (var k = 0u; k < n; k++) {
+      let v = at(k) - m - mid;
+      if (T[L[k]].part != part || taken(at(k)) || length(at(k) - a) >= size) { continue; }
+      if (abs(dot(v, axis)) > 0.35 * far) { even = false; }
+      if (length(v) < 0.65 * far) { continue; }
+      box = grow(box, k);
+      var twin = false;                                                            // each corner has one across, or it's half of something else
+      for (var j = 0u; j < n; j++) { if (T[L[j]].part == part && !taken(at(j)) && length(at(j) - m - mid + v) < 0.2 * far) { twin = true; break; } }
+      even = even && twin;
+    }
+    if (even && picture(box)) {
+      let had = N;
+      if (N < 32u) { UV[N] = box; }
+      add(m + mid, far, axis, front(i));
+      if (N > had) { break; }
+    }
+    }
+  }
+  // Square cones on their own, also without a round one nearby: a flat square with its four corners cut off (eight points right after each other
+  // that touch nothing else), set into a frame. An amplifier or a screen has plain corners or isn't square, a cap is round
+  for (var i = 0u; i < n && n <= 3000u && N < 16u; i++) {
+    if (T[L[i]].uses > 6u) { continue; }
+    let part = T[L[i]].part;
+    let e0 = T[L[i]].first;
+    var q: array<u32, 8>;
+    var has = 0u;
+    for (var k = 0u; k < n; k++) {
+      let d = e0 - T[L[k]].first;                                                  // wraps round when it's the other way
+      if (d < 8u && T[L[k]].part == part && ((T[L[k]].first ^ e0) >> 18u) == 0u) { q[d] = k; has |= 1u << d; }
+    }
+    if (has != 255u) { continue; }
+    var m = vec3f(0.0);
+    var uses = 0u;
+    for (var k = 0u; k < 8u; k++) { m += at(q[k]) * 0.125; uses += T[L[q[k]]].uses; }
+    if (uses != 18u) { continue; }                                                 // six triangles and no more
+    var r = 0.0;
+    for (var k = 0u; k < 8u; k++) { r += length(at(q[k]) - m) * 0.125; }
+    if (r < 0.05 || r > 0.25) { continue; }
+    var axis = vec3f(0.0);
+    for (var k = 1u; k < 8u; k++) { let x = cross(at(q[0]) - m, at(q[k]) - m); axis += x * select(1.0, -1.0, dot(x, axis) < 0.0); }
+    if (dot(axis, axis) < 1e-12) { continue; }
+    axis = outward(normalize(axis), q[0]);
+    var fits = true;
+    var corner: array<vec3f, 8>;
+    for (var k = 0u; k < 8u; k++) {
+      let v = at(q[k]) - m;
+      var next = 1e9;
+      var by = v;
+      for (var j = 0u; j < 8u; j++) { let g = length(at(q[j]) - at(q[k])); if (j != k && g < next) { next = g; by = at(q[j]) - m; } }
+      corner[k] = normalize(v + by);
+      fits = fits && abs(length(v) - r) < 0.1 * r && abs(dot(v, axis)) < 0.08 * r && next < 0.5 * r;
+    }
+    for (var k = 1u; k < 8u; k++) { let g = abs(dot(corner[0], corner[k])); fits = fits && (g < 0.3 || g > 0.95); }
+    if (!fits) { continue; }
+    var frame = 0u;
+    for (var k = 0u; k < n; k++) {
+      if (T[L[k]].part != part || e0 - T[L[k]].first < 8u) { continue; }
+      let v = at(k) - m;
+      if (length(v) > 1.02 * r && length(v) < 1.8 * r && abs(dot(v, axis)) < 0.35 * r) { frame++; }
+    }
+    if (frame < 8u) { continue; }
+    var box = vec4f(1e9, 1e9, -1e9, -1e9);
+    for (var k = 0u; k < 8u; k++) { box = grow(box, q[k]); }
+    if (!picture(box)) { continue; }
+    if (N < 32u) { UV[N] = box; }
+    add(m, r, axis, front(i));
+  }
+  if (N == 1u) { S[1].w = 0.0; }                                                   // the only one gets the bass
+  for (var i = 0u; i < 32u; i++) { O.uv[i] = select(vec4f(0.0), UV[min(i, 31u)], i < N); }
+  // Once found they are kept: parts hidden from view can make a later search poorer. Given up after five poorer ones in a row
+  let was = O.n;
+  let poorer = was.w >> 16u;
+  if (N < was.x && poorer < 5u) { O.n = vec4u(was.x, n | (N << 16u), tried | (raw << 16u), fans | ((poorer + 1u) << 16u)); return; }
+  O.n = vec4u(N, n | (N << 16u), tried | (raw << 16u), fans);
+  for (var i = 0u; i < 48u; i++) { O.s[i] = S[i]; }
+}
+`;
+  function spkInit(dev) {
+    if (SPK.dev) return;
+    SPK.dev = dev;
+    SPK.made = new WeakMap();
+    const B = GPUBufferUsage, F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE;
+    SPK.table = dev.createBuffer({ label: 'u2fx speaker table', size: (SPK_SLOTS + 128) * 64, usage: B.STORAGE | B.COPY_DST | B.COPY_SRC });
+    SPK.list = dev.createBuffer({ label: 'u2fx speaker list', size: (SPK_SLOTS + 4096) * 4, usage: B.STORAGE });
+    SPK.view = dev.createTexture({ label: 'u2fx speaker points', size: [1, 1], format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT }).createView();
+    SPK.bgl = dev.createBindGroupLayout({ label: 'u2fx speaker points', entries: [{ binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 1, visibility: F, buffer: { type: 'storage' } }] });
+    const bgl = dev.createBindGroupLayout({ label: 'u2fx speaker find', entries: [{ binding: 0, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 1, visibility: C, buffer: { type: 'storage' } }, { binding: 2, visibility: C, buffer: { type: 'storage' } }] });
+    SPK.findBg = origCreateBindGroup.call(dev, { label: 'u2fx speaker find', layout: bgl, entries: [{ binding: 0, resource: { buffer: SPK.table } }, { binding: 1, resource: { buffer: SPK.buf, offset: 256, size: SPK_BYTES - 256 } }, { binding: 2, resource: { buffer: SPK.list } }] });
+    origCreateComputePipelineAsync.call(dev, { label: 'u2fx speaker find', layout: origCreatePipelineLayout.call(dev, { label: 'u2fx speaker find', bindGroupLayouts: [bgl] }),
+      compute: { module: origCreateShaderModule.call(dev, { label: 'u2fx speaker find', code: SPK_FIND_WGSL }), entryPoint: 'main' } }).then((p) => { SPK.find = p; }, (e) => spkFail(e?.message ?? e));
+    SPK.three = dev.createBuffer({ label: 'u2fx three', size: 4, usage: B.COPY_SRC | B.COPY_DST });
+    dev.queue.writeBuffer(SPK.three, 0, new Uint32Array([3]));
+    origCreateComputePipelineAsync.call(dev, { label: 'u2fx people find', layout: origCreatePipelineLayout.call(dev, { label: 'u2fx people find', bindGroupLayouts: [bgl] }),
+      compute: { module: origCreateShaderModule.call(dev, { label: 'u2fx people find', code: SPK_WHO_WGSL }), entryPoint: 'main' } }).then((p) => { SPK.who = p; }, (e) => spkFail(e?.message ?? e));
+  }
+  // After the main view: look for speakers now and then. The first time in a command list of its own, so a mistake can't spoil the game's picture
+  const spkId = (o) => (o ? SPK.ids.get(o) ?? (SPK.ids.set(o, ++SPK.idn), SPK.idn) : 0);
+  // Test view 29 only: read how many were found and where the others fell out. Counts, no places
+  function spkCount(info) {
+    if (SPK.reading || performance.now() - (SPK.readAt ?? 0) < 250) return;
+    SPK.reading = true; SPK.readAt = performance.now();
+    const r = SPK.dev.createBuffer({ label: 'u2fx speaker counts', size: 528 + 768 + 512, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    setTimeout(() => {                                                           // later, in a command list of its own: this can't touch the game's picture
+      const enc = SPK.dev.createCommandEncoder({ label: 'u2fx speaker counts' });
+      enc.copyBufferToBuffer(SPK.buf, 256, r, 0, 16);
+      enc.copyBufferToBuffer(SPK.buf, 256 + 16 + 48 * 16 + 2048, r, 16, 512);
+      enc.copyBufferToBuffer(SPK.buf, 256 + 16, r, 528, 768);
+      enc.copyBufferToBuffer(SPK.buf, 256 + 16 + 48 * 16 + 2048 + 512, r, 1296, 512);
+      SPK.dev.queue.submit([enc.finish()]);
+      r.mapAsync(GPUMapMode.READ).then(() => {
+      const u = new Uint32Array(r.getMappedRange()), f = new Float32Array(u.buffer, 528), rows = [];
+      const shapes = Array.from({ length: Math.min(16, u[0]) }, (_, i) => [0, 1, 2, 3].map((k) => Math.round(f[i * 12 + k] * 100)).join());      // cm, measured on the car itself
+      for (let i = 1; i <= 32; i++) if (u[i * 4 + 2]) rows.push([(u[i * 4] >>> 0).toString(16), u[i * 4 + 1], u[i * 4 + 2] & 255, u[i * 4 + 2] >>> 8, u[i * 4 + 3]].join(':'));
+      (SPK.log.seen = [...(SPK.log.seen ?? []), { kept: u[0], found: u[1] >>> 16, points: u[1] & 65535, tried: u[2] & 65535, raw: u[2] >>> 16, fans: u[3] & 65535, ...info, rows }].slice(-12));
+      SPK.log.shapes = shapes.join(' | ');
+      const uv = new Float32Array(u.buffer, 1296), spot = (i) => [0, 1, 2, 3].map((k) => uv[i * 4 + k].toFixed(3)).join();      // thousandths of the texture
+      SPK.log.spots = shapes.map((_, i) => spot(i)).join(' | ');
+      SPK.log.flats = Array.from({ length: 16 }, (_, i) => i + 16).filter((i) => uv[i * 4 + 2] !== 0 || uv[i * 4 + 3] !== 0).map(spot).join(' | ');
+      r.destroy(); SPK.reading = false;
+    }).catch(() => { SPK.reading = false; }); }, 60);
+  }
+  function spkFind(gameEnc, noted) {
+    const now = performance.now(), R = SSR.parts.U?.v;
+    if (SPK.off || !SPK.find || !R || !noted.length || SPK.trust === false || SPK.wide === 2) return;
+    const cones = SPK.wide === 1 || CMP.sets()[0].speakers > 0 && now - SPK.at >= (CMP.sets()[0].debug === 29 ? 0 : 2000), folk = !!SPK.who && SPK.wide !== 1 && now - (SPK.whoAt ?? 0) >= 250;
+    if (!cones && !folk) return;
+    // How big each part is altogether (its number is in the draw's first instance). The body comes in many pieces, some of them small
+    const seen = new Set(), size = new Map();
+    const each = noted.filter((d) => {
+      const key = [d.n, d.first, d.base, d.inst, d.io, spkId(d.ib), spkId(d.bg), ...d.off].join();
+      return !seen.has(key) && seen.add(key);
+    });
+    for (const d of each) size.set(d.inst >>> 12, (size.get(d.inst >>> 12) ?? 0) + d.n);
+    const wide = SPK.wide === 1;
+    let news = [];                                                                 // objects big enough to be a person that weren't looked at lately
+    if (folk) {
+      SPK.whoAt = now;
+      const parts = new Map();
+      for (const d of each) { const k = d.inst >>> 12, n = size.get(k); if (d.ib && n >= 1500 && n <= 40000) parts.set(k, [...(parts.get(k) ?? []), d]); }
+      if (SPK.looked.size > 1000) SPK.looked.clear();
+      for (const l of parts.values()) {
+        const key = l.map((d) => `${d.first}:${d.n}:${spkId(d.ib)}`).sort().join();
+        if (now - (SPK.looked.get(key) ?? -1e9) < 20000 || !l.every((d) => SPK.pipes.get(d.game))) continue;
+        SPK.looked.set(key, now); news.push(...l);
+      }
+    }
+    if (!news.length && !cones) return;
+    const draws = news.length ? news : each.filter((d) => d.ib && wide && SPK.pipes.get(d.game) || d.ib && d.n >= 6 && (size.get(d.inst >>> 12) <= 2400 || !SPK.numbered) && d.n <= 2400 && SPK.pipes.get(d.game));     // cones are a small part
+    if (!draws.length) return;
+    if (!news.length) SPK.at = now;
+    const test = SPK.trust === undefined;
+    if (test) { SPK.trust = false; SPK.dev.pushErrorScope('validation'); }
+    const enc = test ? SPK.dev.createCommandEncoder({ label: 'u2fx speaker test' }) : gameEnc;
+    try {
+      if (SPK.ver !== SSR.ver) {
+        SPK.bg = origCreateBindGroup.call(SPK.dev, { label: 'u2fx speaker points', layout: SPK.bgl, entries: [{ binding: 0, resource: { buffer: R.buf, offset: R.off, size: VISU_BYTES } }, { binding: 1, resource: { buffer: SPK.table } }] });
+        SPK.ver = SSR.ver;
+      }
+      enc.clearBuffer(SPK.table);
+      if (news.length) enc.copyBufferToBuffer(SPK.three, 0, SPK.table, SPK_SLOTS * 64 + 12, 4);
+      if (wide) enc.copyBufferToBuffer(SPK.one, 0, SPK.table, SPK_SLOTS * 64 + 12, 4);
+      const p = origBeginRenderPass.call(enc, { label: 'u2fx speaker points', colorAttachments: [{ view: SPK.view, loadOp: 'clear', storeOp: 'discard' }] });
+      p.setBindGroup(1, SPK.bg);
+      for (const d of draws) {
+        origSetPipeline.call(p, SPK.pipes.get(d.game));
+        p.setBindGroup(0, d.bg, d.off);
+        if (d.is === undefined) p.setIndexBuffer(d.ib, d.fmt, d.io); else p.setIndexBuffer(d.ib, d.fmt, d.io, d.is);
+        p.drawIndexed(d.n, 1, d.first, d.base, d.inst);
+      }
+      p.end();
+      if (wide) { SPK.wide = 2; SPK.wideDraws = each.map((d) => ({ part: d.inst >>> 12, n: d.n, first: d.first, ok: !!SPK.pipes.get(d.game) })); SPK.wideDone(); return; }
+      const c = enc.beginComputePass({ label: 'u2fx speaker find' });
+      c.setPipeline(news.length ? SPK.who : SPK.find);
+      c.setBindGroup(0, SPK.findBg);
+      c.dispatchWorkgroups(1);
+      c.end();
+      if (news.length) SPK.log.people = (SPK.log.people ?? 0) + 1; else { SPK.log.scans++; SPK.log.draws = draws.length; }
+      if (!news.length && CMP.sets()[0].debug === 29 && !test) spkCount({ numbered: !!SPK.numbered, noted: noted.length, each: each.length, multi: SPK.multi ?? 0, draws: draws.map((d) => `${d.inst >>> 12}:${d.n}/${size.get(d.inst >>> 12)}@${d.first}+${d.base}#${spkId(d.tex)}${d.tex ? `(${d.tex.width})` : ''}`).join(' '), big: [...size].filter(([, v]) => v > 2400).map(([k, v]) => `${k}:${v}`).join(' ') });
+      if (test) SPK.dev.queue.submit([enc.finish()]);
+    } catch (err) { spkFail(err?.message ?? err); }
+    if (test) SPK.dev.popErrorScope().then((err) => { if (err) spkFail(err.message); else if (!SPK.off) { SPK.trust = true; SPK.log.state = 'live'; } }, (e) => spkFail(e?.message ?? e));
+  }
+  // The page's read-only feeds. Levels hold everything that sounds, the engine too, so they only count while music is playing, and only as far as
+  // they rise and fall: the steady part is taken off, and quiet songs move the speakers as much as loud ones
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (ev.source !== window || !m || typeof m !== 'object') return;
+    if (m.nfsu2 === 'music') SPK.music = m.off || m.ended ? 'off' : String(m.kind);
+    if (m.nfsu2 !== 'audio' || !Array.isArray(m.spectrum)) return;
+    const now = performance.now(), dt = Math.min(0.1, Math.max(0.001, (now - SPK.seen) / 1000)), s = m.spectrum;
+    SPK.seen = now;
+    SPK.log.audio++;
+    const plays = m.active && (SPK.music === 'folder' || SPK.music === 'game');
+    [Math.max(+s[0] || 0, 0.8 * (+s[1] || 0)), Math.max(+s[2] || 0, +s[3] || 0)].forEach((v, i) => {
+      const f = SPK.follow[i];
+      f.low = f.low === null ? v : v < f.low ? f.low + (v - f.low) * (1 - Math.exp(-dt / 0.15)) : f.low + (v - f.low) * (1 - Math.exp(-dt / 2.5));
+      f.high = v > f.high ? v : f.high + (v - f.high) * (1 - Math.exp(-dt / 4));
+      const want = plays ? Math.min(1, Math.max(0, (v - f.low) / Math.max(f.high - f.low, 0.05))) : 0;
+      f.env += (want - f.env) * (1 - Math.exp(-dt / (want > f.env ? 0.012 : 0.09)));
+    });
+  });
+  function spkTick() {
+    if (!SPK.buf) return;
+    const now = performance.now(), t = CMP.sets()[CMP.whole('preset') ? 1 : 0], amp = SPK.off || CMP.whole('original') ? 0 : Math.min(90, Math.max(0, t.speakers)) / 1000;
+    if (amp > 0 && SPK.asked < 5 && now - (SPK.askedAt ?? -1e9) > 5000 && !SPK.log.audio) {
+      SPK.asked++; SPK.askedAt = now;
+      for (const k of ['audio-on', 'car-on']) window.postMessage({ nfsu2: k }, location.origin);      // car-on brings the messages about the music
+    }
+    const old = now - SPK.seen > 300;                                               // the feed stopped: come to rest
+    const lv = SPK.follow.map((f, i) => {
+      if (old) f.env *= 0.8;
+      if (t.debug === 29) return amp * Math.sin(now / 1000 * 2 * Math.PI * (i ? 1.5 : 1));
+      return f.env < 0.01 ? 0 : amp * (i ? 0.5 : 1) * f.env * (0.85 + 0.25 * Math.sin(now / 1000 * 2 * Math.PI * (i ? 27 : 19)));
+    });
+    const rest = lv[0] === 0 && lv[1] === 0;
+    if (rest && SPK.rest) return;
+    SPK.rest = rest;
+    SSR.dev.queue.writeBuffer(SPK.buf, 0, new Float32Array([lv[0], lv[1], 0, 0]));
+  }
+  // For developing the search, only when called by hand: the points behind the middle of your car, big parts included, as measured on the car itself
+  // (mm from its middle). Not where the car is, not part of the report. Each: part, number in the model, triangles that meet there, x, y, z, place on the texture, surface kind
+  const spkRead = async (what, use) => {
+    if (!SPK.table || SPK.off || !SPK.trust || SPK.wide) return [];
+    SPK.one ??= SPK.dev.createBuffer({ label: 'u2fx one', size: 4, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    SPK.dev.queue.writeBuffer(SPK.one, 0, new Uint32Array([what]));
+    const size = SPK_SLOTS * 64;
+    let r = null;
+    try {
+      const done = new Promise((res) => { SPK.wideDone = () => res(true); });
+      SPK.wide = 1;
+      if (!await Promise.race([done, new Promise((res) => setTimeout(res, 5000))])) return [];
+      await new Promise((res) => setTimeout(res, 100));                             // the game sends its list first
+      r = SPK.dev.createBuffer({ label: 'u2fx speaker points read', size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const enc = SPK.dev.createCommandEncoder({ label: 'u2fx speaker points read' });
+      enc.copyBufferToBuffer(SPK.table, 0, r, 0, size);
+      SPK.dev.queue.submit([enc.finish()]);
+      await r.mapAsync(GPUMapMode.READ);
+      const u = new Uint32Array(r.getMappedRange());
+      return use(u, new Float32Array(u.buffer));
+    } finally { SPK.wide = 0; r?.destroy(); }
+  };
+  fx.speakerPoints = () => spkRead(1, (u, v) => {
+      const out = [];
+      for (let i = 0; i < u.length; i += 16) if (u[i]) out.push([u[i + 2] & 0xFFFFF, 0x3FFFF - (u[i + 12] & 0x3FFFF), u[i + 1], ...[3, 4, 5].map((k) => Math.round(v[i + k] * 1000)), ...[13, 14].map((k) => +v[i + k].toFixed(4)), v[i + 15]]);
+      return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  });
+  // The same way: what the game sends for each object drawn with the car shader. Size in its own frame (mm), scale, material values, draws. No places
+  fx.partLook = () => spkRead(2, (u, v) => {
+    const out = [];
+    for (let e = 0; e < 1200 * 13; e += 13) {
+      const i = e * 16;
+      if (u[i]) out.push({ part: u[i] - 1, points: u[i + 1], range: [(0xFFFFFFFF - u[i + 13]) >>> 0, u[i + 12]], min: [6, 7, 8].map((k) => 100000 - u[i + k]), max: [3, 4, 5].map((k) => u[i + k] - 100000), scale: [9, 10, 11].map((k) => +v[i + k].toFixed(3)), psc: Array.from({ length: 48 }, (_, k) => [0, 1, 2, 3].map((q) => +v[i + 16 + k * 4 + q].toPrecision(4))), draws: SPK.wideDraws.filter((d) => d.part === u[i] - 1) });
+    }
+    return out;
+  });
+  fx.people = async () => {                                                        // who counts as a person right now: fingerprints of the models
+    if (!SPK.dev || SPK.off) return [];
+    const r = SPK.dev.createBuffer({ label: 'u2fx people read', size: 2048, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), enc = SPK.dev.createCommandEncoder({ label: 'u2fx people read' });
+    enc.copyBufferToBuffer(SPK.buf, SPK_BYTES - 2048, r, 0, 2048);
+    SPK.dev.queue.submit([enc.finish()]);
+    await r.mapAsync(GPUMapMode.READ);
+    const u = new Uint32Array(r.getMappedRange()), out = [...u.slice(0, 256)].filter(Boolean);
+    out.refused = [...u.slice(256)].filter(Boolean).length;
+    r.destroy();
+    return out;
+  };
+  fx.speakers = () => console.table({ ...SPK.log, music: SPK.music, big: SPK.follow[0].env, small: SPK.follow[1].env });
   // ---- smoke ----------------------------------------------------------------------
   // The game blends smoke into its picture and only then darkens it with ambient occlusion and shadows, so those show through.
   // Here the see-through draws of the main view are repeated at half size, keeping only their brightness and how much they
@@ -5889,7 +6963,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       // The game makes a version of the shader for each value of PROJ, only to save it a look at its own table (256 = look there). Ours take
       // seconds each, and meanwhile the game draws the part its plain way. So one version for all
       if (fragment.constants?.PROJ !== undefined) fragment = { ...fragment, constants: { ...fragment.constants, PROJ: 256 } };
-      return { desc: { ...desc, layout, fragment }, kind: 'explicit' };
+      return { desc: { ...desc, layout, fragment, vertex: spkVertex(dev, desc.vertex) }, kind: 'explicit' };
     }
     if (fm && SSR.plainModules.has(fm)) {
       ssrInit(dev);
@@ -5934,7 +7008,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       try { fxNote(dev, desc, pipe); } catch { /* ignore */ }
     }
     if (info.comp) SM.compPipes.add(pipe);
-    if (info.kind === 'explicit' || (info.kind === 'plain' && desc.layout !== 'auto')) { try { smCarPipe(dev, desc, pipe); } catch (err) { console.error('[u2fx] shadow pipeline', err); } }
+    if (info.kind === 'explicit' || (info.kind === 'plain' && desc.layout !== 'auto')) { try { smCarPipe(dev, desc, pipe); } catch (err) { console.error('[u2fx] shadow pipeline', err); } try { spkPipe(dev, desc, pipe); } catch (err) { spkFail(err?.message ?? err); } }
     if (info.kind === 'auto' || info.kind === 'explicit') { SSR.carPipes.set(pipe, info.kind); SSR.log.carPipelines++; if (desc?.depthStencil?.depthWriteEnabled && /^less/.test(desc.depthStencil.depthCompare ?? '')) SSR.solid.add(pipe); }
     if (info.kind === 'plain') { SSR.carPipes.set(pipe, 'plain'); SSR.log.plainPipelines++; }
     if (info.kind === 'tap') {
@@ -6135,8 +7209,9 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     };
     P.drawIndexed = function (n, count = 1, first = 0, base = 0, inst = 0) {
       if (this === SM.pass && FX.note) { fxDraw(SM.ib, [n, count, first, base, inst]); if (fxPuff(this, SM.ib, [n, count, first, base, inst])) return undefined; }
+      if (this === SM.pass && SM.cur && count > 1 && TUNE.ssr.debug === 29) SPK.multi = (SPK.multi ?? 0) + 1;
       if (this === SM.pass && SM.cur && SM.bg && SM.ib && count === 1 && SM.draws.length < 1500) {
-        SM.draws.push({ pipe: SM.cur, bg: SM.bg, off: SM.bgOff, ib: SM.ib.b, fmt: SM.ib.fmt, io: SM.ib.off, is: SM.ib.size, n, first, base, inst });
+        SM.draws.push({ game: FX.gamePipe, pipe: SM.cur, bg: SM.bg, off: SM.bgOff, tex: FX.texOf.get(FX.bg1?.bg), ib: SM.ib.b, fmt: SM.ib.fmt, io: SM.ib.off, is: SM.ib.size, n, first, base, inst });
       }
       if (CMP.cur && this === CMP.pass) return splitDraw(this, CMP.cur, () => drawIndexed.call(this, n, count, first, base, inst));
       return drawIndexed.call(this, n, count, first, base, inst);
@@ -6152,6 +7227,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       const r = end.call(this);
       if (this === SM.pass) {
         SM.pass = null;
+        try { spkFind(SM.enc, SM.draws); } catch (err) { spkFail(err?.message ?? err); }
         try { smFlush(SM.enc); } catch (err) { smFail(err?.message ?? err); }
         try { fxFlush(SM.enc); } catch (err) { fxFail(err?.message ?? err); }
         try { volFlush(SM.enc); } catch (err) { volFail(err?.message ?? err); }
@@ -6265,6 +7341,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     model = String(model);
     if (model === car.model) { if (name) car.name = name; return false; }
     car.model = model;
+    try { if (SPK.buf) SSR.dev.queue.writeBuffer(SPK.buf, 256, new Uint32Array(4)); } catch { /* ignore */ }      // another car: forget its speakers
     car.name = name || model;
     const pr = profiles[model];
     if (pr) {
@@ -6320,8 +7397,8 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       ssr: { ...(SPEED.mine ?? TUNE.ssr) },
       switches: SWITCHES, cost: SPEED.cost, testing: SPEED.on, pictures: SPEED.pictures, at: performance.now(),
       defaults: SSR_DEFAULTS,
-      compare: { mode: CMP.mode, with: CMP.with, at: CMP.at, preparing: CMP.waiting, failed: CMP.failed, preset: CMP.savedAt ?? !!CMP.preset,
-        changed: CMP.preset ? ((p) => Object.keys(SSR_DEFAULTS).filter((k) => p[k] !== TUNE.ssr[k]).length)(CMP.live()) : 0 },
+      compare: { mode: CMP.mode, with: CMP.with, at: CMP.at, preparing: CMP.waiting, failed: CMP.failed, id: CMP.pick, preset: CMP.list.length > 0 },
+      presets: { used: CMP.used, back: !!CMP.before, list: CMP.list.map((p) => ({ id: p.id, name: p.name, at: p.at, carName: p.carName, theirs: p.theirs, fits: CMP.fits(p), changed: CMP.changed(p) })) },
       patches: PATCHES.map((p) => ({ id: p.id, desc: p.desc, on: !fx.disabled.has(p.id) })),
       live: !!ssrCurrentRes(),
       shaders: fx.shaders.size,
@@ -6330,15 +7407,21 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
       cube: CUBE.err !== null ? { err: CUBE.err, n: CUBE.n } : null,
       car: car.model ? { model: car.model, name: car.name, isNew: car.isNew, placed: bulbsPlaced(), profiles: Object.keys(profiles).length } : null,
     });
+    const tell = (said) => { state(); try { ev.source?.postMessage({ __u2fx: 'presetText', text: said }, '*'); } catch { /* ignore */ } };
     switch (m.__u2fx) {
       case 'hello': state(); break;
       case 'car': if (carChanged(m.model, typeof m.name === 'string' ? m.name : null) && ev.source) state(); break;
       case 'set': fx.ssrSet(m.values, true); break;
       case 'wash': fx.wash(); break;
       case 'compare': cmpSet(m); state(); break;
-      case 'presetSave': cmpSave(); state(); break;
-      case 'presetLoad': cmpLoad(); state(); break;
-      case 'reset': fx.ssrReset(); state(); break;
+      case 'presetSave': tell(presetSave(m.name, m.id)); break;
+      case 'presetLoad': tell(presetUse(m.id)); break;
+      case 'presetBack': tell(presetBack()); break;
+      case 'presetRename': tell(presetRename(m.id, m.name)); break;
+      case 'presetDelete': tell(presetDelete(m.id)); break;
+      case 'presetShare': tell(presetShare(m.id)); break;
+      case 'presetImport': tell(presetImport(m.text)); break;
+      case 'reset': if (!SPEED.on) CMP.before = { ...presetNow(), placed: true, used: CMP.used }; fx.ssrReset(); state(); break;
       case 'export': {
         const text = fx.settingsSave();
         try { ev.source?.postMessage({ __u2fx: 'exportText', text }, '*'); } catch { /* ignore */ }
@@ -6373,8 +7456,8 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
   fx.saveReport = saveReport;
   fx.speedTest = speedTest;
   fx.compare = cmpSet;             // __u2fx.compare({ mode: 0 | 1 | 2, with: 'original' | 'preset', at: 0.5 })
-  fx.presetSave = cmpSave;
-  fx.presetLoad = cmpLoad;
+  fx.presetSave = presetSave;      // (name)
+  fx.presetLoad = presetUse;
   fx.lightLog = lightLog;
   fx.cubeInfo = () => {
     const k = Math.max(1, Math.ceil(CUBE.pool.length / 200));
@@ -6465,7 +7548,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     return mod;
   };
 
-  console.log('[u2fx] v0.83 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.86 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
   BOOT.ok = true;
   };
   try { start(); } catch (err) {
