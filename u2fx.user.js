@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         U2FX - NFSU2 Revived shader patcher
 // @namespace    dangerdook.u2fx
-// @version      0.86
+// @version      0.88
 // @description  Label-matched WGSL patches for car paint, glass, rain-on-glass, wet roads and car shadows.
 // @match        https://nfsu2.xyz/*
 // @run-at       document-start
@@ -1016,9 +1016,15 @@ fn u2fx_light_probe(n: vec3f, game: f32, ours: f32, level: f32) {
   var b = vec3f(0.0);
   var near = 999.0;
   var near_c = vec3f(0.0);
+  var from_l = vec3f(0.0);
+  var from_w = 0.0;
   let nl = min(U2V.counts.w, 16u);
   for (var i = 0u; i < nl; i++) {
-    a += u2fx_lamp_light(at, vec3f(0.0), i);
+    let own = u2fx_lamp_light(at, vec3f(0.0), i);
+    a += own;
+    let much = dot(own, vec3f(0.299, 0.587, 0.114));
+    from_l += normalize(U2V.lamps[i].pr.xyz - at + vec3f(0.0, 0.0, 1e-3)) * much * much;       // squared: mostly the strongest one, and no jump when another takes over
+    from_w += much * much;
     let dl = length(U2V.lamps[i].pr.xyz - at);
     if (dl < near) { near = dl; near_c = U2V.lamps[i].cd.rgb; }
   }
@@ -1027,6 +1033,10 @@ fn u2fx_light_probe(n: vec3f, game: f32, ours: f32, level: f32) {
   u2fxProbe[12176u] = vec4f(a, f32(nl));
   u2fxProbe[12177u] = vec4f(b, f32(nb));
   u2fxProbe[12179u] = vec4f(near_c, 1.0);
+  // Where that lamp light comes from, seen from the car: ahead, left, up. Only the direction leaves the graphics card, no places
+  let fw = normalize(U2V.carFwd.xyz + vec3f(1e-5, 0.0, 0.0));
+  let lf = normalize(cross(vec3f(0.0, 0.0, 1.0), fw));
+  u2fxProbe[12183u] = vec4f(dot(from_l, fw), dot(from_l, lf), dot(from_l, cross(fw, lf)), from_w) / max(from_w, 1e-9);
   u2fxProbe[12178u] = vec4f(near, U2V.env1.w, U2V.env0.w, U2V.misc.x + 1.0);
 }
 // Light on the road at another car, read from last frame's picture by CAR_LIGHT_WGSL and scaled to match the cubemap.
@@ -2662,7 +2672,7 @@ fn u2fx_scene_shadow(p: vec3f, n: vec3f, ns: vec3f, on_car: bool, near: bool, be
       unless: /@group\(2\)/,
       edits: [
         [
-          '// Fullscreen triangle vertex shader: pre-matches each brake/reverse light',
+          'struct CompVsOut {',
           (m) => sceneShadowWgsl() + '\n' + m,
         ],
         [ // light already in the picture: painted lamp light and your own headlights
@@ -3179,7 +3189,7 @@ ${ind}if (chrome_w > 0.0) { chrome_c = u2fx_relight(chrome_c); }${m}`,
   }
 
   // Expose for offline testing (node), then stop if not in a browser page.
-  const GM_VERSION = '0.86';
+  const GM_VERSION = '0.88';
   // ---- cubemap direction check ----
   // The shader works the direction out by itself every frame. This only reads a few samples from our own buffer now and
   // then, to show in the tuner how well the game still follows the rule in u2fx_measure. Nothing here changes the picture.
@@ -3546,6 +3556,9 @@ fn pool_hue(road: vec3f) -> vec3f {
     while (LIGHT.log.length && performance.now() - LIGHT.log[0][0] > 30000) LIGHT.log.shift();
     LIGHT.day = misc[2];
     LIGHT.dayAt = performance.now();
+    LIGHT.direct = [0, 1, 2].map((c) => lamps[c] + beams[c]);
+    LIGHT.street = lamps.slice(0, 3);
+    LIGHT.from = at(391);
     LIGHT.log.push([performance.now(), misc[3], ...lums(LIGHT.goal), ...lums(LIGHT.now), luma(...lamps), lamps[3], misc[0], luma(...beams), beams[3], misc[1], misc[2],
       ...[0, 1, 2].map((c) => (top[3] ? top[c] / top[3] : -1)), top[3], plainRoad, ...lamps.slice(0, 3), ...nearest.slice(0, 3), ...LIGHT.goal.slice(8, 11), ...[0, 1, 2].map((c) => (LIGHT.goal[c] + LIGHT.goal[4 + c] + LIGHT.goal[16 + c] + LIGHT.goal[20 + c]) / 4), ...poolHue(LIGHT.now.slice(8, 11)), ...at(388), ...at(389), ...[0, 1, 2].map((c) => [0, 4, 12, 16, 20].reduce((q, i) => Math.max(q, LIGHT.glowGoal[i + c]), 0))].map((x) => +x.toFixed(4)));
   }
@@ -3585,6 +3598,39 @@ fn pool_hue(road: vec3f) -> vec3f {
   function glowRows(t, light) {
     const v = Array.from({ length: 24 }, (_, i) => (i % 4 === 3 ? 0 : (light.glow?.[i] ?? 0) * t.glowLight));
     return v.map((x, i) => (i === 3 ? t.headShadows : i === 7 ? t.paintFix : i === 11 ? t.lensTex : x / (1 + 0.7 * Math.max(...v.slice(i & ~3, (i & ~3) + 3)))));   // a street full of signs shouldn't bleach the paint
+  }
+  // The paint light for widgets that draw on the car (Trunk Speakers), 1 = the game's own brightness: what a surface facing
+  // each side gets (right, left, road, sky, ahead, behind) and what lamps and headlights add. Same sums as u2fx_find_light.
+  // null: nothing to say (switched off, in the garage, or the car hasn't been drawn lately)
+  function lightForWidgets() {
+    const t = CMP.side(1) ?? CMP.sets()[0];
+    if (SSR.allOff || !t || !LIGHT.now[3] || !(performance.now() - LIGHT.dayAt < 1500)) return null;
+    const sat = (x) => Math.min(Math.max(x, 0), 1);
+    const night = 1 - 0.85 * sat(LIGHT.day);
+    const rows = lightRows(t, LIGHT.now), glow = glowRows(t, LIGHT);
+    const pool = [rows[15], rows[19], rows[23]], sure = sat(Math.max(...pool));
+    const poolC = pool.map((x) => (sure ? x / sure : 1)), poolL = Math.max(luma(...poolC), 0.5);
+    const near = (v, dir) => sat(v.reduce((q, x, c) => q + x * dir[c], 0) / dir.reduce((q, x) => q + x * x, 0));
+    const coloured = (e) => {
+      const top = Math.max(...e, 1e-4), v = e.map((x) => x / top - 1), warm = [0, -0.28, -0.58], deep = [0, -0.12, -0.42];
+      const w = v.map((x, c) => x - warm[c]), a = near(v, warm), b = near(w, deep);
+      const x = sat((Math.min(Math.hypot(...v.map((q, c) => q - warm[c] * a)), Math.hypot(...w.map((q, c) => q - deep[c] * b))) - 0.12) / 0.28);
+      return x * x * (3 - 2 * x) * sat(t.lampTint);
+    };
+    const sides = [0, 1, 2, 3, 4, 5].map((a) => {
+      const e = [0, 1, 2].map((c) => rows[a * 4 + c] + (rows[8 + c] - rows[a * 4 + c]) * sat(t.sceneRoad));
+      const col = coloured(e), y = luma(...e), l = y + (Math.max(y, 0.5 * Math.max(...e)) - y) * col;
+      const level = Math.min(Math.max(l / Math.max(t.sceneRef, 0.01), t.sceneMin), 1.5);
+      return e.map((x, c) => {
+        const own = 1 + (x / Math.max(l, 1e-3) - 1) * (0.3 + 0.55 * col), tint = own + (poolC[c] / poolL - own) * 0.85 * sure;
+        return +(1 + (tint * level - 1) * sat(t.sceneLight) * night + glow[a * 4 + c] * night).toFixed(4);
+      });
+    });
+    const seen = (add) => { const y = luma(...add); return add.map((x, c) => +((x + (poolC[c] / poolL * y - x) * 0.85 * sure) * t.lampLight * night).toFixed(4)); };
+    // The streetlamps' share of `lamps` with the direction it comes from (car axes: ahead, left, up; length 1). even: 0 = one lamp, towards 1 = from all around
+    const f = LIGHT.from, long = f ? Math.hypot(f[0], f[1], f[2]) : 0, rgb = seen(LIGHT.street ?? [0, 0, 0]);
+    const street = f && f[3] > 0.5 && long > 0.01 && Math.max(...rgb) > 0.001 ? { from: f.slice(0, 3).map((x) => +(x / long).toFixed(4)), rgb, even: +sat(1 - long).toFixed(3) } : null;
+    return { sides, lamps: seen(LIGHT.direct ?? [0, 0, 0]), street };
   }
   // Returns what to do once the command list has been sent, if anything
   function lightTick(enc) {
@@ -7410,6 +7456,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     const tell = (said) => { state(); try { ev.source?.postMessage({ __u2fx: 'presetText', text: said }, '*'); } catch { /* ignore */ } };
     switch (m.__u2fx) {
       case 'hello': state(); break;
+      case 'light': try { ev.source?.postMessage({ __u2fx: 'light', version: GM_VERSION, light: lightForWidgets() }, '*'); } catch { /* ignore */ } break;
       case 'car': if (carChanged(m.model, typeof m.name === 'string' ? m.name : null) && ev.source) state(); break;
       case 'set': fx.ssrSet(m.values, true); break;
       case 'wash': fx.wash(); break;
@@ -7548,7 +7595,7 @@ fn u2fx_fx_lin(z: f32) -> f32 { let c = U2F_V[18] * z + U2F_V[19]; return clamp(
     return mod;
   };
 
-  console.log('[u2fx] v0.86 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
+  console.log('[u2fx] v0.88 hooks installed. __u2fx.list() / .status() / .toggle(id) / .ssrSet({...}) / .ssrStatus()');
   BOOT.ok = true;
   };
   try { start(); } catch (err) {
