@@ -7,166 +7,84 @@
   "manifestVersion": 1,
   "id": "u2fx.tuner",
   "name": "U2FX Tuner",
-  "version": "0.86",
+  "version": "0.87.0",
+  "author": "DangerDook & Claude",
+  "description": "Settings for the U2FX shader script. Alt+U opens and closes them.",
+  "games": ["ug2"],
   "layer": "overlay",
   "showWhenHudHidden": true,
-  "hotkeys": [{ "id": "toggle", "label": "Open or close U2FX", "default": "Alt+U" }],
   "feeds": ["car"],
   "rateHz": 1,
-  "capabilities": ["interactive"],
-  "games": ["ug2"]
+  "capabilities": ["storage", "interactive"],
+  "hotkeys": [{ "id": "toggle", "label": "Open or close U2FX", "default": "Alt+U" }],
+  "settings": [{ "key": "open", "label": "U2FX settings", "type": "button", "buttonLabel": "Open panel", "help": "Or press the key under Shortcuts, Alt+U unless you changed it." }]
 }
 </script>
 <style>
-  :root { color-scheme: dark; }
+  /* Colours, rows and sections are the ones of DookTunes and Dook in the Car */
+  html, body { margin: 0; background: transparent; pointer-events: none; overflow: hidden; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: transparent; pointer-events: none; }
-  body {
-    font: 12px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
-    color: #e8eaf0;
-  }
-  #panel {
-    background: rgba(14, 16, 22, 0.92);
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
-    position: fixed; top: 0; right: 0; bottom: 0; width: 320px; max-width: 100%;
-    overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
-    padding: 10px 10px 40px;
-  }
-  #panel[hidden] { display: none; }
-  #close { padding: 0 7px; font-size: 15px; line-height: 20px; }
-  #tip { position: fixed; top: 10px; right: 10px; background: rgba(14, 16, 22, 0.85); border-radius: 4px; padding: 5px 9px; }
-  #tip[hidden] { display: none; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  h1 { font-size: 14px; margin: 0; letter-spacing: 0.04em; }
-  #fps { font-variant-numeric: tabular-nums; color: #cfd6e6; }
-  #status { font-size: 11px; color: #8a93a6; margin: 2px 0 8px; }
-  #status.bad { color: #ff8a7a; }
-  .row-btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-  button {
-    font: inherit; color: inherit; cursor: pointer;
-    background: #232837; border: 1px solid #343b50; border-radius: 4px; padding: 4px 8px;
-  }
-  button:hover { background: #2d3446; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  :focus-visible { outline: 2px solid #5aa9ff; outline-offset: 1px; }
-  .seg { display: flex; margin: 6px 0; }
-  .seg button { flex: 1; border-radius: 0; margin-left: -1px; }
-  .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
-  .seg button:last-child { border-radius: 0 4px 4px 0; }
-  .seg button.on { background: #2b5f9e; border-color: #5aa9ff; }
   [hidden] { display: none !important; }
-  [inert] { opacity: 0.5; }
-  .row { border-top: 1px solid rgba(255, 255, 255, 0.07); }
-  .top { display: flex; align-items: center; gap: 10px; }
-  .open { flex: 1; min-width: 0; text-align: left; background: none; border: 0; border-radius: 4px; padding: 7px 0 7px 16px; position: relative; }
-  .open:hover { background: rgba(255, 255, 255, 0.05); }
-  .open::before { content: ''; position: absolute; left: 3px; top: 13px; width: 5px; height: 5px; border: solid #98a1b5; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.12s; }
-  .open[aria-expanded=true]::before { transform: rotate(45deg); }
-  .open b { font-weight: 600; color: #e8eaf0; }
-  .open small { display: block; color: #98a1b5; font-size: 11px; }
-  .open .note { color: #ffd479; }
-  .body { margin: 0 0 8px 5px; padding: 0 0 2px 10px; border-left: 2px solid #2a3042; }
-  .rows-gap { height: 14px; }
-  .sw {
-    appearance: none; flex: none; width: 32px; height: 18px; margin: 0; border-radius: 9px; cursor: pointer;
-    background: #343b50; position: relative; transition: background 0.12s;
-  }
-  .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #e8eaf0; transition: transform 0.12s; }
-  .sw:checked { background: #3b82d0; }
-  .sw:checked::after { transform: translateX(14px); }
-  details { padding: 1px 0; }
-  details[open] { padding-bottom: 6px; }
-  summary { cursor: pointer; padding: 5px 0; color: #cfd6e6; }
-  summary small { font-weight: 400; color: #98a1b5; margin-left: 6px; }
-  .ctl { display: grid; grid-template-columns: 1fr 56px; gap: 2px 6px; align-items: center; margin: 6px 0; }
-  .ctl .head, .chk { display: flex; align-items: center; gap: 6px; color: #b9c1d3; }
-  .ctl .head { grid-column: 1 / -1; justify-content: space-between; }
-  .chk { margin: 6px 0; }
-  .chk label { display: flex; align-items: center; gap: 6px; flex: 1; }
-  .changed { color: #ffd479; }
-  .undo { background: none; border: 0; padding: 0 3px; line-height: 1; color: #ffd479; visibility: hidden; }
-  .undo.show { visibility: visible; }
-  input[type=range] { width: 100%; min-width: 0; margin: 0; accent-color: #5aa9ff; }
-  input[type=number] { width: 56px; font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; padding: 1px 3px; }
-  select { font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; width: 100%; grid-column: 1 / -1; padding: 2px; }
-  .wide { grid-column: 1 / -1; }
-  .hint { color: #98a1b5; font-size: 11px; margin: 4px 0; }
-  .warn { color: #ffd479; }
-  .preset { border-top: 1px solid rgba(255, 255, 255, 0.07); padding: 6px 0; }
-  .preset .top { display: flex; align-items: center; gap: 8px; }
-  .preset .name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 2px 0; overflow-wrap: anywhere; }
-  .preset .name b { font-weight: 600; }
-  .preset .name b::before { content: '▸'; display: inline-block; width: 14px; color: #98a1b5; }
-  .preset .name[aria-expanded=true] b::before { content: '▾'; }
-  .preset .name small { display: block; margin-left: 14px; color: #98a1b5; font-size: 11px; }
-  .preset.on .name small { color: #8fd19e; }
-  .preset .acts { margin: 4px 0 4px 14px; }
-  .preset .row-btns { margin: 4px 0; }
-  input[type=text] { flex: 1; min-width: 0; font: inherit; color: inherit; background: #1a1e29; border: 1px solid #343b50; border-radius: 3px; padding: 4px 6px; }
-  .name-row { display: flex; gap: 6px; margin: 8px 0; }
-  .patch { display: flex; align-items: center; gap: 6px; margin: 4px 0; color: #aeb6c8; }
-  .patch small { color: #8a93a6; }
+  #panel { position: fixed; display: flex; flex-direction: column; overflow: hidden; border-radius: 10px; border: 1px solid #434956; background: rgba(14,15,18,.95); color: #e9ebf0; font: 12px/1.35 system-ui, sans-serif; pointer-events: auto; color-scheme: dark; }
+  #pbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; background: #23262e; cursor: move; touch-action: none; user-select: none; }
+  #pbar b { font-size: 13px; white-space: nowrap; }
+  #status { flex: 1; min-width: 0; text-align: right; color: #aeb4c0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.ok { color: #6cff8a; } #status.bad { color: #ff9a8c; }
+  #panel #pbar button { margin: 0; min-width: 26px; padding: 2px 6px; }
+  #pbody { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 14px; }
+  #ptabs, #psub, #pfoot { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px; background: #1b1e25; }
+  #ptabs { padding-bottom: 5px; }
+  #panel #ptabs button, #panel #psub button, #panel #pfoot button { margin: 0; }
+  #panel #ptabs button { flex: 1 1 auto; font-weight: 600; }
+  #psub { background: #14323a; padding: 5px 10px; }
+  #panel #psub button { flex: 1 1 auto; background: #1f4a55; border-color: #34717f; }
+  #panel #psub button.on { background: #6fd3ff; border-color: #6fd3ff; color: #10181b; }
+  #pfoot { padding: 6px 22px 6px 10px; border-top: 1px solid #434956; }
+  #panel #pfoot [data-do=undo] { font-weight: 600; margin-right: auto; }
+  #panel button:disabled { opacity: .4; cursor: default; }
+  #panel hr { border: 0; border-top: 1px solid #566; margin: 11px 0 9px; }
+  .cols { column-width: 205px; column-gap: 18px; }
+  .cols > * { break-inside: avoid; }
+  #panel.small #pbody, #panel.small #ptabs, #panel.small #psub, #panel.small #pfoot, #panel.small .psize { display: none; }
+  .psize { position: absolute; bottom: 0; right: 0; width: 18px; height: 18px; touch-action: none; cursor: nwse-resize; border-right: 4px solid #ffd24a; border-bottom: 4px solid #ffd24a; border-bottom-right-radius: 9px; }
+  #panel h2 { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 0 0 3px; color: #ffd24a; }
+  #panel h2 button { margin: 0 0 0 auto; padding: 1px 10px; font-weight: 500; }
+  #panel p { margin: 3px 0 6px; color: #aeb4c0; }
+  #panel p.bad { color: #ff9a8c; }
+  #panel button { font: inherit; color: #e9ebf0; background: #2b2f38; border: 1px solid #434956; border-radius: 6px; padding: 4px 8px; margin: 2px 2px 2px 0; cursor: pointer; }
+  #panel button.on { background: #ffd24a; border-color: #ffd24a; color: #17181b; }
+  #panel button:focus-visible, #panel input:focus-visible { outline: 2px solid #6fd3ff; outline-offset: 1px; }
+  .drop { display: block; width: 100%; text-align: left; } #panel .drop { background: #17191f; margin: 2px 0; } #panel .drop::after { content: '\25be'; float: right; } #panel .drop.open::after { content: '\25b4'; }
+  .rowlist { max-height: 190px; overflow: auto; border: 1px solid #434956; border-radius: 6px; margin: 4px 0; }
+  #panel .rowlist button { display: block; width: 100%; margin: 0; border: 0; border-radius: 0; background: none; text-align: left; }
+  #panel .rowlist button.on { background: #ffd24a; }
+  .sl { padding-top: 5px; } .off .sl, .off .pick { opacity: .45; }
+    #panel .back { visibility: hidden; min-width: 0; margin: 0; padding: 0 3px; border: 0; background: none; color: #aeb4c0; line-height: 15px; } #panel .changed .back { visibility: visible; } #panel .back:hover { color: #ffd24a; }
+  .sl input[type=number] { width: 54px; padding: 0 2px; font: inherit; font-weight: 500; text-align: right; color: #ffd24a; background: none; border: 1px solid transparent; border-radius: 4px; appearance: textfield; -moz-appearance: textfield; }
+  .sl input[type=number]::-webkit-inner-spin-button { display: none; }
+  .sl input[type=number]:hover, .sl input[type=number]:focus { background: #17191f; border-color: #434956; }
+  .sl input[type=range] { width: 100%; margin: 1px 0 0; display: block; }
+  .pick { padding-top: 6px; } .head { display: flex; align-items: flex-end; gap: 4px; } .head span { flex: 1; min-width: 0; }
+  .changed .head span, .changed .name { color: #ffd24a; } #panel .note { color: #ffd24a; }
+  .row { display: flex; align-items: center; gap: 8px; padding-top: 4px; } .row > span { flex: 1; min-width: 0; } .row small { color: #aeb4c0; } #panel .row button { flex: none; min-width: 42px; margin: 0; }
+  #panel .row .go { flex: 1; min-width: 0; text-align: left; } #panel .row .go::after { content: '\203a'; float: right; color: #aeb4c0; } .row .go small { margin-left: 6px; }
+  #panel input[type=text] { flex: 1; min-width: 0; width: 100%; font: inherit; color: #e9ebf0; background: #2b2f38; border: 1px solid #434956; border-radius: 6px; padding: 4px 6px; }
+  .preset { padding: 6px 0; } .preset + .preset { border-top: 1px solid #343a45; } .more { margin: 5px 0 2px; padding: 6px 0 4px 10px; border-left: 3px solid #ffd24a; }
+  #tip { position: fixed; top: 10px; right: 10px; padding: 5px 10px; border-radius: 6px; border: 1px solid #434956; background: rgba(14,15,18,.9); color: #e9ebf0; font: 12px/1.35 system-ui, sans-serif; }
 </style>
 </head>
 <body>
-<div id="panel" data-widget-interactive>
-  <header>
-    <h1>U2FX</h1>
-    <span id="fps" title="Pictures per second, measured over the last moments"></span>
-    <button id="close" aria-label="Close" title="Close">×</button>
-  </header>
-  <div id="status">connecting…</div>
-  <div id="main">
-    <div class="seg" id="cmpMode"><button data-mode="0">My look</button><button data-mode="1">Original</button><button data-mode="2">Split screen</button></div>
-    <div class="ctl" id="cmpAtRow"><div class="head"><label for="cmpAt">Where the screen is split</label></div><input id="cmpAt" class="wide" type="range" min="0.05" max="0.95" step="0.01" value="0.5"></div>
-    <div id="cmpHint" class="hint"></div>
-    <div class="hint">Click a name for its settings. Yellow = changed from the standard look, ↺ puts it back.</div>
-    <div id="rows"></div>
-  </div>
-</div>
-<div id="parts" hidden>
-    <div id="speedBox">
-      <div class="row-btns"><button id="speed" title="Switches everything you have on off for a moment, one at a time, and measures the game's speed">Find out what slows my game down</button></div>
-      <div id="speedHint" class="hint">Takes about 50 seconds. Park somewhere busy and keep the camera still.</div>
-    </div>
-    <div id="help">
-      <div class="row-btns">
-        <button id="report" title="Downloads u2fx-report.json with a copy of the reflections. Keep your car on screen and the camera still.">Save report</button>
-        <button id="lightlog" title="Downloads the last 30 seconds of light readings as u2fx-lightlog.json. Click it right after you see a flicker.">Save light log (last 30 s)</button>
-        <button id="export" title="Downloads u2fx-settings.json with all your current settings and the taillights saved for each car">Export my settings</button>
-      </div>
-      <div id="debug"></div>
-      <details>
-        <summary>Shader patches (need a reload)</summary>
-        <div id="patches" class="hint">waiting for the script…</div>
-        <div class="row-btns"><button id="reload">Reload page</button></div>
-      </details>
-    </div>
-    <div id="presets">
-      <div class="name-row"><input type="text" id="newName" maxlength="60" placeholder="Name for your current look" aria-label="Name for your current look"><button id="presetSave" title="Adds all your current settings to the list">Save</button></div>
-      <div id="presetSaid" class="hint" role="status"></div>
-      <div class="row-btns"><button id="presetBack" title="Undoes the last Use or Reset everything">Go back to how it was before</button></div>
-      <div id="presetList"></div>
-      <div id="presetNone" class="hint">No presets saved yet.</div>
-      <div class="row-btns">
-        <button id="presetImport" title="Adds the presets from a file to your list. Your current look doesn't change.">Import from file…</button>
-        <button id="presetAll" title="Downloads one file with your whole list, for example for your other computer">Save all to one file</button>
-      </div>
-      <input type="file" id="presetFile" accept=".json,application/json" hidden>
-      <div class="hint">To share a preset, open it with a click on its name and press Share. The other person adds the file with Import.</div>
-      <div class="ctl"><div class="head"><label for="cmpWith">Buttons at the top compare with</label></div>
-        <select id="cmpWith"><option value="">The original game (everything off)</option></select>
-      </div>
-      <div class="row-btns"><button id="reset" title="Puts every setting back to the standard look. Your presets stay, and Go back to how it was before undoes it.">Reset everything</button></div>
-    </div>
-</div>
+<div id="panel" data-widget-interactive hidden><div id="pbar"><b>U2FX</b><span id="status">connecting…</span><button type="button" data-do="small" title="Fold up">&#8211;</button><button type="button" data-do="close" title="Close">&#10005;</button></div><div id="ptabs"></div><div id="psub"></div><div id="pbody"></div><div id="pfoot"></div><div class="psize"></div><input type="file" id="file" accept=".json,application/json" hidden></div>
 <div id="tip" role="status" hidden></div>
-
 <script>
+// Talks to the U2FX userscript in the game's page through messages, nothing else. A new setting goes into SECTIONS, in the feature whose
+// switch turns it off. Settings the script has and this file doesn't know get a slider of their own under Help > New settings.
 (() => {
   'use strict';
-  const W = window.nfsu2Widget;
+  const W = window.nfsu2Widget, $ = (id) => document.getElementById(id), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+  // ---- What is on each page ----
   // [key, label, min, max, step] | [key, label, 'bool'] | [key, label, 'select', [[value, text], ...]]
   const QUALITY = ['steps', 'Quality', 'select', [[48, 'High'], [28, 'Medium'], [16, 'Low (fastest)']]];
   // One row per feature: its switch in the script (null = always on), name, what you lose without it, the settings most people want, then the finer ones by topic
@@ -401,368 +319,206 @@
       [`bulb${i}i`, `Bulb ${i + 1}: brightness`, 0, 3, 0.05],
     ]).flat(),
   ];
-  const $ = (id) => document.getElementById(id);
-  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-  const statusEl = $('status');
-  const ctls = {};          // key -> [{ set(v), box, mark(changed) }]: a setting may be shown twice
-  let state = null;
-  let connected = false;
-  const done = () => W?.releaseFocus?.();       // keys go back to the game
-  // Opens and closes with the game's own shortcut for widgets (Settings, Shortcuts). Starts closed and says for a moment how to open it
-  const panel = $('panel'), tip = $('tip');
-  const openKey = () => W?.hotkeys?.toggle ?? '';
-  const showTip = (text) => { tip.textContent = text; tip.hidden = false; clearTimeout(showTip.t); showTip.t = setTimeout(() => { tip.hidden = true; }, 8000); };
-  const openPanel = (on) => { panel.hidden = !on; if (on) tip.hidden = true; else done(); W?.refreshInteractive?.(); };
-  W?.on?.('hotkey', (id) => { if (id === 'toggle') openPanel(panel.hidden); });
-  W?.on?.('hotkeys', () => { if (!openKey()) openPanel(true); });      // without a key nothing else would open it
-  $('close').addEventListener('click', () => {
-    if (!openKey()) { showTip('Choose a key for U2FX in Mods > Widgets first, or switch the widget off there'); return; }
-    openPanel(false); showTip(`${openKey()} opens U2FX again`);
-  });
-  if (openKey()) { openPanel(false); showTip(`U2FX: ${openKey()} opens the settings`); }
-
-  // ---- messaging to the userscript in the game page ----
-  function send(msg) {
-    const m = { __u2fx: msg.type, ...msg };
-    delete m.type;
-    try { window.parent.postMessage(m, '*'); } catch (e) { /* ignore */ }
-    try { if (window.top !== window.parent) window.top.postMessage(m, '*'); } catch (e) { /* ignore */ }
+  // One page for each feature. The first row holds groups of them
+  const GROUPS = {
+    main: ['Main', { main: '' }],
+    presets: ['Presets', { presets: '' }],
+    paint: ['Paint', { onReflect: 'Reflections', onLight: 'Light', onBounce: 'Light from the road', onEdges: 'Body edges', paint: 'Paint and glow' }],
+    parts: ['Car parts', { onTail: 'Taillights', bulbs: 'Place your bulbs', onHead: 'Headlights', onSpeakers: 'Trunk speakers' }],
+    air: ['Shadows&amp;Smoke', { onShadow: 'Car shadows', onSmoke: 'Smoke and spray', onSmokeLight: 'Lit smoke' }],
+    weather: ['Weather', { onDrops: 'Rain drops', onDirt: 'Dirt and mud' }],
+    help: ['Help', { reports: 'Reports', speed: 'Speed', debug: 'Debug view', patches: 'Shader patches', fresh: 'New settings' }],
+  };
+  const pageOf = (s) => s.key ?? 'paint', sectionOf = (t) => SECTIONS.find((s) => pageOf(s) === t), keysOf = (s) => [...new Set([...s.items, ...s.more.flatMap(([, l]) => l)].map((i) => i[0]))];
+  const KNOWN = new Set(['debug', 'bulbCount', ...SECTIONS.flatMap(keysOf)]);
+  const isSwitch = (k) => /^on[A-Z]/.test(k), bulbKey = (k) => /^bulb\d+[yzri]$/.test(k), has = (k) => !!state?.ssr && k in state.ssr, val = (k) => state.ssr[k];
+  const freshKeys = () => Object.keys(state?.ssr ?? {}).filter((k) => !KNOWN.has(k) && !bulbKey(k) && !(isSwitch(k) && sectionOf(k)));
+  // A feature also counts as off when its settings were all dragged to 0
+  const offAt = (k) => state.switches?.[k] ?? {}, isOff = (k) => has(k) && (val(k) < .5 || Object.keys(offAt(k)).length > 0 && Object.keys(offAt(k)).every((x) => val(x) === offAt(k)[x]));
+  function guess(k) { // a slider for a setting this file has never heard of: its range comes from the script's own value
+    const d = Math.abs(Number(state.defaults?.[k] ?? val(k)) || 0), max = d ? Number((d * 3).toPrecision(1)) : 1;
+    return [k, k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()), 0, max, d >= 10 && Number.isInteger(d) ? 1 : 10 ** Math.floor(Math.log10(max / 50))];
   }
-  let pending = {};
-  let flushTimer = 0;
-  function flushNow() { if (flushTimer) { clearTimeout(flushTimer); send({ type: 'set', values: pending }); pending = {}; flushTimer = 0; } }
-  function queueSet(key, value, from) {
-    pending[key] = value;
-    if (state) state.ssr[key] = value;
-    for (const c of ctls[key] ?? []) if (c !== from) c.set(value);
-    refresh();
-    if (!flushTimer) flushTimer = setTimeout(flushNow, 40);
-  }
+  const subsOf = (g) => Object.entries(GROUPS[g][1]).filter(([k]) => !state || (k === 'fresh' ? freshKeys().length : isSwitch(k) ? sectionOf(k) && keysOf(sectionOf(k)).some(has) : true));
 
-  const btnTimers = {};
-  let dead = false;             // the userscript answered, but only to say why it isn't running
-  const btnNames = { speed: $('speed').textContent, report: $('report').textContent, lightlog: $('lightlog').textContent, export: $('export').textContent };
-  let rate = null;              // the last reading of the picture counter
+  // ---- Messages to and from the script ----
+  let state = null, dead = '', silent = false, fps = 0, rate = null;
+  function send(type, more = {}) {
+    const m = { __u2fx: type, ...more };
+    try { window.parent.postMessage(m, '*'); } catch { /* ignore */ }
+    try { if (window.top !== window.parent) window.top.postMessage(m, '*'); } catch { /* ignore */ }
+  }
+  let pending = {}, flushTimer = 0; const fresh = {};       // fresh: what was set just now, a reply on its way may still hold the old value
+  function flush() { if (!flushTimer) return; clearTimeout(flushTimer); flushTimer = 0; send('set', { values: pending }); pending = {}; }
+  function set(k, v) { pending[k] = v; if (state) state.ssr[k] = v; fresh[k] = [v, performance.now()]; flushTimer ||= setTimeout(flush, 40); }
+
+  const says = { speed: '', report: '', lightlog: '', export: '' }, saysT = {}; let said = '', saidT = 0;
+  const say = (text) => { said = text; clearTimeout(saidT); saidT = setTimeout(() => { said = ''; soon(); }, 12000); soon(); };
   window.addEventListener('message', (ev) => {
-    const m = ev.data;
-    if (m && m.__u2fx === 'presetText') { if (m.text) say(String(m.text)); return; }
-    const btn = m && { speedText: 'speed', reportText: 'report', logText: 'lightlog', exportText: 'export' }[m.__u2fx];
-    if (btn) {
-      const b = $(btn);
-      b.textContent = String(m.text);
-      clearTimeout(btnTimers[btn]);
-      btnTimers[btn] = setTimeout(() => { b.textContent = btnNames[btn]; }, 10000);
-      return;
-    }
-    if (m && m.__u2fx === 'dead' && !connected) { statusEl.textContent = 'The script could not start: ' + String(m.text); statusEl.className = 'bad'; dead = true; return; }
-    if (!m || m.__u2fx !== 'state') return;
-    m.ssr = { ...m.ssr, ...pending };         // changes still on their way
-    state = m;
-    connected = true;
-    statusEl.textContent = `v${m.version} · ${statusText(m)}`;
-    statusEl.className = '';
-    if (m.pictures >= 0) {
-      if (rate && m.at - rate.at > 700) $('fps').textContent = m.pictures > rate.pictures ? `${Math.round((m.pictures - rate.pictures) * 1000 / (m.at - rate.at))} fps` : '';
-      if (!rate || m.at - rate.at > 700) rate = { at: m.at, pictures: m.pictures };
-    }
-    for (const [k, list] of Object.entries(ctls)) if (k in m.ssr) for (const c of list) if (!c.box.contains(document.activeElement)) c.set(m.ssr[k]);
-    renderPatches();
-    renderPresets();
-    renderCompare();
-    refresh();
+    const m = ev.data; if (!m || typeof m !== 'object') return;
+    if (m.__u2fx === 'presetText') { if (m.text) say(String(m.text)); return; }
+    const b = { speedText: 'speed', reportText: 'report', logText: 'lightlog', exportText: 'export' }[m.__u2fx];
+    if (b) { const was = says[b]; says[b] = String(m.text); clearTimeout(saysT[b]); saysT[b] = setTimeout(() => { says[b] = ''; soon(); }, 12000); const el = document.querySelector(`[data-send="${b}"]`); if (el && was) el.textContent = says[b]; else soon(); return; }
+    if (m.__u2fx === 'dead' && !state) { dead = String(m.text); status(); soon(); return; }
+    if (m.__u2fx !== 'state' || !m.ssr) return;
+    if (m.pictures >= 0) { if (rate && m.at - rate.at > 700) fps = m.pictures > rate.pictures ? Math.round((m.pictures - rate.pictures) * 1000 / (m.at - rate.at)) : 0; if (!rate || m.at - rate.at > 700) rate = m; }
+    if (state?.car && m.car && m.car.model !== state.car.model) hist.length = 0;                                                // lamps are kept for each car: no undoing one car's on another
+    const now = performance.now(); for (const [k, [v, at]] of Object.entries(fresh)) if (now - at < 400 && k in m.ssr) m.ssr[k] = v; else delete fresh[k];
+    state = m; silent = false; status(); if (signature() !== painted) soon();
+    clearTimeout(prepT); if (m.compare?.mode && m.compare.preparing) prepT = setTimeout(() => send('hello'), 700);
   });
-  // Reflections can be ready long before the shaders that draw them, so the paint comes first
-  function statusText(m) {
-    if (m.shaders === 0) return m.car ? 'can\'t see the game drawing. If you\'re already driving, set render_thread = off in the game\'s settings.ini' : 'the game hasn\'t started its graphics yet';
-    const p = m.paint, s = m.prep, failed = (p?.failed ?? 0) + (s?.failed ?? 0);
-    const text = p && p.ready + p.failed < p.wanted ? `preparing paint, ${p.ready + p.failed} of ${p.wanted} done\u2026`
-      : s && s.ready + s.failed < s.wanted ? `preparing paint and effects, ${s.ready} of ${s.wanted} done\u2026`
-        : m.live ? 'running' : 'waiting for the game\'s picture';
-    return text + (failed ? ` · ${failed} parts failed, please save a report` : '') + (m.car ? ` · ${m.car.name}` : '');
-  }
+  let prepT = 0, tries = 0;
+  (function hello() { if (state) return; send('hello'); if (++tries === 3 && !dead) { silent = true; status(); soon(); } setTimeout(hello, 1500); })();
+  setInterval(() => { if (state && (open || !state.car) && !document.hidden) send('hello'); }, 1000);
 
-  // Report the car we're driving (the headless Car Watcher widget does this too when the tuner is closed)
+  // Which car we're driving: keeps lamp settings per car. Works with the window closed too, so U2FX Car Watcher isn't needed beside this
   let lastCar = null;
-  function reportCar(model, name) {
-    if (model == null) return;
-    if (lastCar && lastCar.model === model && (!name || lastCar.name === name)) return;
-    lastCar = { model, name: name || (lastCar?.model === model ? lastCar.name : null) };
-    send({ type: 'car', model, name: lastCar.name });
-  }
+  function reportCar(model, name) { if (model == null || lastCar && lastCar.model === model && (!name || lastCar.name === name)) return; lastCar = { model, name: name || (lastCar?.model === model ? lastCar.name : null) }; send('car', lastCar); }
   W?.on?.('car-info', (i) => reportCar(i?.carModel, typeof i?.name === 'string' ? i.name : null));
   W?.on?.('car-change', (c) => reportCar(c?.carModel, null));
 
-  // Handshake: retry until the userscript answers, then keep the status and fps up to date
-  let tries = 0;
-  (function hello() {
-    if (connected) return;
-    send({ type: 'hello' });
-    if (++tries === 3 && !dead) { statusEl.textContent = 'No answer from the U2FX script. Is it installed and switched on in Tampermonkey?'; statusEl.className = 'bad'; }
-    setTimeout(hello, 1500);
-  })();
-  setInterval(() => { if (connected && !document.hidden) send({ type: 'hello' }); }, 1000);
-
-  // ---- controls ----
-  const fmt = (v, step) => Number(v).toFixed(step >= 1 ? 0 : Math.min(4, Math.max(0, -Math.floor(Math.log10(step)))));
-  function control([key, label, a, b, c]) {
-    const undo = el('button', { className: 'undo', textContent: '↺', title: 'Back to the standard value' });
-    undo.setAttribute('aria-label', `${label}: back to the standard value`);
-    undo.addEventListener('click', () => { if (state) queueSet(key, state.defaults[key]); undo.blur(); done(); });
-    const id = `c-${key}-${ctls[key]?.length ?? 0}`;
-    const lab = el('label', { textContent: label, title: key, htmlFor: id });
-    const me = { mark: (on) => { lab.classList.toggle('changed', on); undo.classList.toggle('show', on); } };
-    if (a === 'bool') {
-      const cb = el('input', { type: 'checkbox', id });
-      lab.prepend(cb);
-      cb.addEventListener('change', () => { queueSet(key, cb.checked ? 1 : 0, me); cb.blur(); done(); });
-      me.set = (v) => { cb.checked = v > 0.5; };
-      me.box = el('div', { className: 'chk' }, lab, undo);
-    } else {
-      me.box = el('div', { className: 'ctl' }, el('div', { className: 'head' }, lab, undo));
-      if (a === 'select') {
-        const sel = el('select', { id }, ...b.map(([v, t]) => el('option', { value: v, textContent: t })));
-        const own = el('option', { textContent: 'Your own value', hidden: true, value: 'own' });
-        sel.append(own);
-        sel.addEventListener('change', () => { if (sel.value !== 'own') queueSet(key, Number(sel.value), me); sel.blur(); done(); });
-        me.set = (v) => { const known = b.some(([x]) => x === v); own.hidden = known; sel.value = known ? String(v) : 'own'; };
-        me.box.append(sel);
-      } else {
-        const rng = el('input', { type: 'range', id, min: a, max: b, step: c });
-        const num = el('input', { type: 'number', step: c });
-        num.setAttribute('aria-label', label);
-        const show = (v, from) => { if (from !== rng) rng.value = Math.min(b, Math.max(a, v)); if (from !== num) num.value = fmt(v, c); };
-        const apply = (from) => { const v = Number(from.value); if (from.value === '' || !Number.isFinite(v)) return; show(v, from); queueSet(key, v, me); };
-        rng.addEventListener('input', () => apply(rng));
-        rng.addEventListener('change', () => { rng.blur(); done(); });
-        num.addEventListener('change', () => { apply(num); num.blur(); done(); });      // typed values may exceed the slider's range
-        me.set = show;
-        me.box.append(rng, num);
-      }
-    }
-    const bm = /^bulb(\d)[yzri]$/.exec(key);
-    if (bm) {
-      me.box.dataset.bulb = bm[1];
-      const hue = `hsl(${Number(bm[1]) * 36}, 100%, 62%)`;      // same colour as the bulb's debug outline
-      lab.style.cssText = `border-left: 3px solid ${hue}; padding-left: 5px`;
-      if (key.endsWith('y')) { me.box.style.marginTop = '10px'; lab.style.color = hue; }
-    }
-    (ctls[key] ??= []).push(me);
-    return me.box;
+  function trouble() { // what the user has to know or do, or ''
+    if (dead && !state) return 'The script could not start: ' + dead;
+    if (!state) return silent ? 'No answer from the U2FX script. Is it installed and switched on in Tampermonkey?' : '';
+    if (!state.switches || !state.presets) return 'This tuner needs a newer U2FX script. Please update both.';
+    if (state.shaders === 0) return state.car ? "The script can't see the game drawing. If you're already driving, set render_thread = off in the game's settings.ini." : "The game hasn't started its graphics yet.";
+    const failed = (state.prep?.failed ?? 0) + (state.paint?.failed ?? 0); return failed ? `${failed} parts failed, please save a report under Help.` : '';
   }
-  // A second click within a few seconds confirms
-  function confirmClick(b, act, ask = 'Click again to reset') {
-    const name = b.textContent;
-    let t = 0;
-    const back = () => { clearTimeout(t); t = 0; b.textContent = name; };
-    b.addEventListener('click', () => {
-      if (t) { back(); act(); } else { b.textContent = ask; t = setTimeout(back, 4000); }
-      b.blur(); done();
-    });
+  function status() { // reflections can be ready long before the shaders that draw them, so the paint comes first
+    const p = state?.paint, s = state?.prep, el = $('status'), busyWith = p && p.ready + p.failed < p.wanted ? `preparing paint, ${p.ready + p.failed} of ${p.wanted}` : s && s.ready + s.failed < s.wanted ? `preparing effects, ${s.ready} of ${s.wanted}` : '';
+    el.textContent = !state ? (dead ? 'could not start' : silent ? 'no answer from the script' : 'connecting…') : [state.car?.name, fps ? fps + ' fps' : '', state.shaders === 0 ? "can't see the game drawing" : busyWith || (state.live ? '' : "waiting for the game's picture"), 'v' + state.version].filter(Boolean).join(' · ');
+    el.className = trouble() ? 'bad' : ''; el.title = el.textContent;
   }
 
-  // A row to click open. Returns its parts
-  function row(name, desc, body, { cb = null, onClose = null } = {}) {
-    const note = el('small', { className: 'note' });
-    const open = el('button', { className: 'open' }, el('b', { textContent: name }), el('small', { textContent: desc }), note);
-    body.className = 'body'; body.hidden = true;
-    const show = (on) => { body.hidden = !on; open.setAttribute('aria-expanded', on); if (!on) onClose?.(); };
-    open.setAttribute('aria-expanded', false);
-    open.addEventListener('click', () => { show(body.hidden); open.blur(); done(); });
-    const box = el('div', { className: 'row' }, el('div', { className: 'top' }, open, ...(cb ? [cb] : [])), body);
-    $('rows').append(box);
-    return { note, body, box };
+  // ---- The window ----
+  const panel = $('panel'), pbody = $('pbody'), box = { x: null, y: 70, w: 520, h: 470, small: false, tab: 'main' }, groupOf = (t) => Object.keys(GROUPS).find((g) => t in GROUPS[g][1]), lastIn = {};
+  try { const q = JSON.parse(W?.getKV?.('window') || 'null'); if (q) { for (const k of ['x', 'y', 'w', 'h']) if (Number.isFinite(q[k])) box[k] = q[k]; box.small = !!q.small; if (groupOf(q.tab)) box.tab = q.tab; } } catch { /* the first place */ }
+  const keepBox = () => { try { W?.setKV?.('window', JSON.stringify(box)); } catch { /* not kept */ } }, seen = () => W?.refreshInteractive?.(), letGo = () => { try { W?.releaseFocus?.(); } catch { /* not focused */ } };
+  let open = false, hold = null, holdAt = 0, busy = false, dd = '', bulb = 0, painted = '', later = 0, sure = '', sureT = 0, preset = null, renaming = '', newName = '';
+  function place() { // clickable things may cover about a third of the screen
+    const w = innerWidth, h = innerHeight; box.w = clamp(box.w, 240, Math.max(240, w - 8)); box.h = clamp(box.h, 220, Math.max(220, Math.min(h - 8, w * h * .3 / box.w)));
+    const x = clamp(box.x ?? w - box.w - 16, 0, Math.max(0, w - box.w)), y = clamp(box.y, 0, Math.max(0, h - (box.small ? 34 : box.h)));
+    Object.assign(panel.style, { left: x + 'px', top: y + 'px', width: box.w + 'px', height: box.small ? 'auto' : box.h + 'px' }); panel.classList.toggle('small', box.small); return [x, y];
   }
-  // A feature also counts as off when its settings were all dragged to 0
-  const isOff = (k) => { const z = state.switches[k]; return state.ssr[k] < 0.5 || Object.keys(z).every((x) => state.ssr[x] === z[x]); };
-  const place = (() => {
-    const hint = el('div', { className: 'hint' });
-    const rings = el('input', { type: 'checkbox', id: 'rings' });
-    const show = (on) => queueSet('debug', on ? 12 : 0);
-    rings.addEventListener('change', () => { if (state) show(rings.checked); rings.blur(); done(); });
-    const fits = el('button', { textContent: 'These fit my car', title: 'Keeps the bulbs as they are and hides the note' });
-    fits.addEventListener('click', () => { if (state) queueSet('bulbCount', state.ssr.bulbCount); fits.blur(); done(); });
-    const box = el('details', { id: 'place' }, el('summary', {}, 'Place your taillight bulbs'), hint,
-      el('div', { className: 'chk' }, el('label', { htmlFor: 'rings' }, rings, 'Show where the bulbs are (colored rings on the car)')),
-      ...BULBS.map(control), el('div', { className: 'row-btns' }, fits));
-    box.addEventListener('toggle', () => { if (!box.open && state?.ssr.debug === 12) show(false); });      // rings only while placing
-    return { box, hint, rings, fits };
-  })();
-  $('debug').append(control(DEBUG));
-  const rows = SECTIONS.map(({ key, name, desc, items, more }) => {
-    const keys = [...items, ...more.flatMap(([, list]) => list)].map((x) => x[0]);
-    const off = el('div', { className: 'hint warn', textContent: 'Switched off, so most of these show nothing until it\u2019s on again.', hidden: true });
-    const reset = el('button', { textContent: 'Reset these' });
-    confirmClick(reset, () => { if (state) for (const k of keys) if (state.ssr[k] !== state.defaults[k]) queueSet(k, state.defaults[k]); });
-    const btns = el('div', { className: 'row-btns' }, reset);
-    if (key === 'onDirt') {
-      const wash = el('button', { textContent: 'Wash car', title: 'Clean now. It gets dirty again over the minutes set above' });
-      wash.addEventListener('click', () => { send({ type: 'wash' }); wash.blur(); done(); });
-      btns.prepend(wash);
-    }
-    const body = el('div', {}, off, ...(key === 'onTail' ? [place.box] : []), ...items.map(control),
-      ...more.map(([title, list]) => el('details', {}, el('summary', { textContent: title }), ...list.map(control))), btns);
-    let cb = null;
-    if (key) {
-      cb = el('input', { type: 'checkbox', className: 'sw' });
-      cb.setAttribute('role', 'switch'); cb.setAttribute('aria-label', name);
-      cb.addEventListener('change', () => {
-        if (state?.switches) {
-          const z = state.switches[key];
-          if (cb.checked && Object.keys(z).every((x) => state.ssr[x] === z[x])) for (const x of Object.keys(z)) queueSet(x, state.defaults[x]);
-          queueSet(key, cb.checked ? 1 : 0);
-        }
-        cb.blur(); done();
-      });
-    }
-    return { key, keys, cb, off, ...row(name, desc, body, { cb, onClose: key === 'onTail' ? () => { place.box.open = false; } : null }) };
-  });
-  $('rows').append(el('div', { className: 'rows-gap' }));
-  row('Presets', 'Save your look, switch between looks and share them', $('presets'));
-  row('Speed', 'Find out what slows your game down', $('speedBox'));
-  row('Help and problem reports', 'Save a report, export your settings', $('help'));
+  panel.addEventListener('pointerdown', (e) => { busy = true; const s = e.target.classList.contains('psize'); if (e.button || e.target.closest('button') || !s && !e.target.closest('#pbar')) return; e.preventDefault(); const [x, y] = place(); hold = { s, px: e.clientX, py: e.clientY, x, y, w: box.w, h: box.h }; try { (s ? e.target : $('pbar')).setPointerCapture(e.pointerId); } catch { /* already up */ } });
+  panel.addEventListener('pointermove', (e) => { if (!hold) return; const dx = e.clientX - hold.px, dy = e.clientY - hold.py; if (hold.s) { box.x = hold.x; box.w = hold.w + dx; box.h = hold.h + dy; } else { box.x = hold.x + dx; box.y = hold.y + dy; } const [x, y] = place(); box.x = x; box.y = y; const now = performance.now(); if (now - holdAt > 250) { holdAt = now; seen(); } });
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) window.addEventListener(n, () => { setTimeout(() => { busy = false; }, 0); if (!hold) return; hold = null; keepBox(); seen(); letGo(); });
+  window.addEventListener('blur', () => { busy = false; });
+  window.addEventListener('resize', () => { place(); if (open) seen(); });
+  // Opens and closes with the game's own shortcut for widgets (Settings, Shortcuts). Starts closed and says for a moment how to open it
+  const openKey = () => W?.hotkeys?.toggle ?? '', tip = (text) => { $('tip').textContent = text; $('tip').hidden = false; clearTimeout(tip.t); tip.t = setTimeout(() => { $('tip').hidden = true; }, 8000); };
+  function show(on) { flush(); open = on; panel.hidden = !on; if (on) { $('tip').hidden = true; send('hello'); paint(); } else { ringsOff(); letGo(); } seen(); }
+  function ringsOff() { if (has('debug') && val('debug') === 12) { set('debug', 0); flush(); } }                          // the rings on the bulbs only while placing them
+  const typing = () => panel.contains(document.activeElement) && document.activeElement.matches('input');
+  function soon() { clearTimeout(later); later = setTimeout(() => { if (busy || typing()) soon(); else paint(); }, 60); }         // never under the user's finger
 
-  // Everything that follows from the current values
-  function refresh() {
-    if (!state?.defaults) return;
-    const { ssr, defaults, switches, cost } = state;
-    for (const [k, list] of Object.entries(ctls)) for (const c of list) c.mark(ssr[k] !== defaults[k]);
-    const bulbs = Math.round(ssr.bulbCount ?? 10);
-    document.querySelectorAll('[data-bulb]').forEach((e) => { e.hidden = Number(e.dataset.bulb) >= bulbs; });
-    const car = state.car, todo = !!car && car.placed === false;
-    place.hint.textContent = `${todo ? `The standard bulbs only fit a Nissan 240SX, so on your ${car.name} they are probably in the wrong place. ` : ''}Park, look at the back of your car, switch the rings on and move each ring onto a light. The other side follows by itself. Saved for each car.`;
-    place.hint.classList.toggle('warn', todo);
-    place.rings.checked = ssr.debug === 12;
-    place.fits.hidden = !todo;
-    if (!switches || !state.presets) statusEl.textContent = 'This tuner needs a newer U2FX script. Please update both.';
-    for (const r of rows) {
-      const off = !!r.key && !!switches && isOff(r.key), c = cost?.[r.key], n = r.keys.filter((k) => ssr[k] !== defaults[k]).length;
-      if (r.cb) { r.cb.disabled = !switches; r.cb.checked = !!switches && !off; }
-      r.off.hidden = !off;
-      r.note.textContent = [r.key === 'onTail' && todo && !off ? 'Bulbs not set up for this car yet' : '', n ? `${n} changed` : '',
-        c === undefined ? '' : c >= 1 ? `About +${Math.round(c)} fps without it` : 'Costs hardly anything'].filter(Boolean).join(' \u00b7 ');
-    }
-    $('main').inert = !!state.testing;
+  // ---- Undo: what the settings were before each step ----
+  const hist = []; let stepKey = '';
+  const remember = (o) => { hist.push(o); if (hist.length > 60) hist.shift(); const u = panel.querySelector('[data-do=undo]'); if (u) u.disabled = false; };
+  function change(k, v) { if (!has(k) || val(k) === v) return; if (stepKey !== k) { stepKey = k; remember({ [k]: val(k) }); } set(k, v); }
+  const one = (k, v) => { stepKey = ''; change(k, v); stepKey = ''; };
+  function many(o) { const now = Object.entries(o).filter(([k, v]) => has(k) && val(k) !== v); if (!now.length) return; stepKey = ''; remember(Object.fromEntries(now.map(([k]) => [k, val(k)]))); for (const [k, v] of now) set(k, v); }
+  const BACK = 'back';                                         // a step of the script's own: it knows how things were before the last preset or reset, once
+  function wholeLook(type, more) { flush(); for (const k in fresh) delete fresh[k]; send(type, more); const i = hist.lastIndexOf(BACK); if (i >= 0) hist.splice(0, i + 1); remember(BACK); }
+  function undo() { const o = hist.pop(); stepKey = ''; if (o === BACK) { flush(); for (const k in fresh) delete fresh[k]; send('presetBack'); } else if (o) for (const [k, v] of Object.entries(o)) if (has(k) && val(k) !== v) set(k, v); }
+  function flip(k) { // switching on a feature that was dragged to 0 also brings its settings back
+    if (!has(k)) return; if (!isOff(k)) return many({ [k]: 0 }); const z = offAt(k), o = { [k]: 1 }; if (Object.keys(z).length && Object.keys(z).every((x) => val(x) === z[x])) for (const x of Object.keys(z)) o[x] = state.defaults[x]; many(o);
   }
 
-  let cmpNames = '';
-  let presetsText = '';
-  let openPreset = null;        // the one whose buttons are shown
-  let renaming = false;
-  let saidTimer = 0;
-  function say(text) {
-    $('presetSaid').textContent = text;
-    clearTimeout(saidTimer);
-    saidTimer = setTimeout(() => { $('presetSaid').textContent = ''; }, 12000);
+  // ---- Pages ----
+  const places = (step) => Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9))), num = (v, step) => String(+Number(v).toFixed(Math.min(4, places(step) + 1)));
+  const isChanged = (k) => !!state.defaults && k in state.defaults && val(k) !== state.defaults[k];
+  const but = (what, t, on, more = '') => `<button type="button" data-do="${what}" class="${on ? 'on' : ''}" ${more}>${t}</button>`, onoff = (attr, on) => `<button type="button" ${attr} class="${on ? 'on' : ''}" aria-pressed="${!!on}">${on ? 'On' : 'Off'}</button>`;
+  const back = (k) => `<button type="button" class="back" data-back="${k}" title="Back to the standard value, ${esc(state.defaults?.[k] ?? '')}">&#8634;</button>`;
+  const ask = (id, t, really, more = '') => `<button type="button" data-ask="${esc(id)}" ${more}>${sure === id ? really : t}</button>`;         // a second click within a few seconds confirms
+  const slide = ([k, t, a, b, step]) => `<div class="sl${isChanged(k) ? ' changed' : ''}" data-row="${k}"><div class="head"><span title="${k}">${esc(t)}</span>${back(k)}<input type="number" step="any" data-num="${k}" data-step="${step}" value="${num(val(k), step)}" aria-label="${esc(t)}"></div><input type="range" data-key="${k}" data-step="${step}" min="${a}" max="${b}" step="${step}" value="${val(k)}" aria-label="${esc(t)}"></div>`;
+  const pick = ([k, t, , all]) => `<div class="pick${isChanged(k) ? ' changed' : ''}"><div class="head"><span title="${k}">${esc(t)}${all.some(([v]) => v === val(k)) ? '' : `: your own value, ${num(val(k), .01)}`}</span>${back(k)}</div><div>${all.map(([v, name]) => `<button type="button" data-set="${k}" data-value="${v}" class="${val(k) === v ? 'on' : ''}">${esc(name)}</button>`).join('')}</div></div>`;
+  const item = (i) => (i[2] === 'bool' ? `<div class="row${isChanged(i[0]) ? ' changed' : ''}"><span class="name" title="${i[0]}">${esc(i[1])}</span>${back(i[0])}${onoff(`data-set="${i[0]}" data-value="${val(i[0]) > .5 ? 0 : 1}"`, val(i[0]) > .5)}</div>` : i[2] === 'select' ? pick(i) : slide(i));
+  const lines = (list) => list.filter(Boolean).join('<hr>'), cols = (list) => `<div class="cols">${list.filter((i) => has(i[0])).map(item).join('')}</div>`;
+  const costOf = (k) => { const c = state.cost?.[k]; return c === undefined ? '' : c >= 1 ? `about +${Math.round(c)} fps without it` : 'costs hardly anything'; }, todo = () => !!state.car && state.car.placed === false, changedIn = (s) => keysOf(s).filter((k) => has(k) && isChanged(k)).length;
+  function featurePage(s) {
+    const off = s.key && isOff(s.key), n = changedIn(s), cost = s.key ? costOf(s.key) : '';
+    return `<div class="${off ? 'off' : ''}">` + lines([`<h2>${esc(s.name)}${s.key && has(s.key) ? onoff(`data-flip="${s.key}"`, !off) : ''}</h2><p>${esc(s.desc)}${cost ? `. Measured: ${cost}` : ''}.</p>${off ? '<p class="note">Switched off, so most of these show nothing until it’s on again.</p>' : ''}${s.key === 'onTail' && todo() && !off ? `<p class="note">The bulbs are not set up for this car yet. ${but('bulbs', 'Place your bulbs')}</p>` : ''}${cols(s.items)}`,
+      ...s.more.filter(([, l]) => l.some((i) => has(i[0]))).map(([t, l]) => `<h2>${esc(t)}</h2>${cols(l)}`),
+      `<div>${s.key === 'onDirt' ? but('wash', 'Wash car', false, 'title="Clean now. It gets dirty again over the minutes set above"') : ''}${but('standard', n ? `Reset these (${n} changed)` : 'Reset these', false, n ? '' : 'disabled')}</div>`]) + '</div>';
   }
-  function renderPresets(force) {
-    const ps = state?.presets;
-    if (!ps) return;
-    $('presetBack').hidden = !ps.back;
-    $('presetNone').hidden = ps.list.length > 0;
-    $('presetAll').disabled = !ps.list.length;
-    const now = JSON.stringify([ps.used, ps.list, openPreset]);
-    if (!force && (renaming || now === presetsText)) return;
-    presetsText = now;
-    $('presetList').replaceChildren(...ps.list.map((p) => {
-      const same = p.changed === 0, open = openPreset === p.id;
-      const notes = [same ? 'In use now' : ps.used === p.id ? `In use, ${p.changed} ${p.changed === 1 ? 'setting' : 'settings'} changed since` : '',
-        p.theirs ? 'imported' : '', p.carName ?? '', p.at ? new Date(p.at).toLocaleDateString([], { month: 'short', day: 'numeric' }) : ''].filter(Boolean);
-      const name = el('button', { className: 'name' }, el('b', { textContent: p.name }), el('small', { textContent: notes.join(' \u00b7 ') }));
-      name.setAttribute('aria-expanded', open);
-      name.addEventListener('click', () => { openPreset = open ? null : p.id; renderPresets(true); done(); });
-      const btn = (textContent, title, act) => { const b = el('button', { textContent, title }); if (act) b.addEventListener('click', () => { flushNow(); act(); b.blur(); done(); }); return b; };
-      const use = btn('Use', 'Changes your look to this preset', () => send({ type: 'presetLoad', id: p.id }));
-      use.disabled = same;
-      const box = el('div', { className: same || ps.used === p.id ? 'preset on' : 'preset' }, el('div', { className: 'top' }, name, use));
-      if (open) {
-        const update = btn('Update', 'Replaces what is saved in this preset with your current look'), del = btn('Delete', 'Removes this preset from the list');
-        update.disabled = same;
-        confirmClick(update, () => { flushNow(); send({ type: 'presetSave', id: p.id }); }, 'Click again to replace');
-        confirmClick(del, () => send({ type: 'presetDelete', id: p.id }), 'Click again to delete');
-        const hints = [!p.fits ? `Head- and taillights are saved per car, so yours stay as they are${p.carName ? ` (this preset was made with a ${p.carName})` : ''}.` : '',
-          p.theirs ? 'Imported: your switches and the quality of reflections stay as they are.' : ''].filter(Boolean);
-        box.append(el('div', { className: 'acts' }, el('div', { className: 'row-btns' }, update, btn('Rename', 'Gives it another name', () => rename(p, box)),
-          btn('Share', 'Downloads this preset as a file you can send to someone', () => send({ type: 'presetShare', id: p.id })), del),
-        ...hints.map((textContent) => el('div', { className: 'hint', textContent }))));
-      }
-      return box;
-    }));
+  const hue = (i) => `hsl(${i * 36}, 100%, 62%)`;               // the colour of the bulb's ring on the car
+  function bulbPage() {
+    const n = clamp(Math.round(val('bulbCount') ?? 0), 0, 10); bulb = clamp(bulb, 0, Math.max(0, n - 1)); const list = BULBS.filter(([k]) => k.startsWith(`bulb${bulb}`)).map(([k, t, ...q]) => [k, t.replace(/^Bulb \d+: (.)/, (_, c) => c.toUpperCase()), ...q]);
+    return lines([`<h2>Place your taillight bulbs</h2>${todo() ? `<p class="note">The standard bulbs only fit a Nissan 240SX, so on your ${esc(state.car.name ?? 'car')} they are probably in the wrong place.</p>` : ''}<p>Park, look at the back of your car, switch the rings on and move each ring onto a light. The other side follows by itself. Saved for each car.</p>${but('rings', 'Show the rings on the car', val('debug') === 12)}${todo() ? but('fits', 'These fit my car', false, 'title="Keeps the bulbs as they are and hides the note"') : ''}`,
+      `<h2>Bulb</h2><div>${Array.from({ length: n }, (_, i) => `<button type="button" data-bulb="${i}" class="${i === bulb ? 'on' : ''}" style="border-left:4px solid ${hue(i)}">${i + 1}</button>`).join('')}</div>${cols(list)}`, cols([BULBS[0]])]);
   }
-  function rename(p, box) {
-    renaming = true;
-    const field = el('input', { type: 'text', maxLength: 60, value: p.name });
-    field.setAttribute('aria-label', 'New name');
-    const end = (keep) => {
-      if (!renaming) return;
-      renaming = false;
-      if (keep && field.value.trim() && field.value.trim() !== p.name) send({ type: 'presetRename', id: p.id, name: field.value });
-      renderPresets(true); done();
+  function mainPage() {
+    const c = state.compare ?? {}, list = state.presets?.list ?? [], picked = c.with === 'preset' ? list.find((p) => p.id === c.id) : null, other = c.with === 'preset' ? 'Preset' : 'Original', withName = picked ? picked.name : 'The original game (everything off)';
+    const hint = (c.mode && c.with === 'original' && c.preparing ? 'Preparing the original shaders, this takes a moment the first time…' : c.mode === 2 ? `Left: ${esc(picked ? picked.name : other)}. Right: my look. Slower than normal, because every car is drawn twice.` : c.mode === 1 ? (c.with === 'preset' ? `Showing "${esc(picked?.name ?? 'the preset')}". Changes don’t show until you switch back.` : 'Everything is off: this is the game without the mod.') : '') + (c.failed ? ` ${c.failed} original shader(s) could not be made, those parts stay modded.` : '');
+    return lines([`<h2>Show</h2><div>${[['My look', 0], [other, 1], ['Split screen', 2]].map(([t, m]) => `<button type="button" data-mode="${m}" class="${m === c.mode ? 'on' : ''}">${t}</button>`).join('')}</div>${hint ? `<p>${hint}</p>` : ''}${c.mode === 2 ? `<div class="sl"><div class="head"><span>Where the screen is split</span></div><input type="range" id="split" min="0.05" max="0.95" step="0.01" value="${c.at}" aria-label="Where the screen is split"></div>` : ''}${list.length ? `<div class="pick"><span>Compare with</span><button type="button" class="drop${dd === 'with' ? ' open' : ''}" data-dd="with">${esc(withName)}</button></div>${dd === 'with' ? `<div class="rowlist"><button type="button" data-with="" class="${picked ? '' : 'on'}">The original game (everything off)</button>${list.map((p) => `<button type="button" data-with="${esc(p.id)}" class="${p.id === picked?.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>` : ''}` : ''}`,
+      `<h2>Features</h2><p>Click a name for its settings. ↺ next to a setting means it is changed, and puts it back to the standard look.</p>${SECTIONS.filter((s) => keysOf(s).some(has)).map((s) => { const n = changedIn(s), notes = [s.key === 'onTail' && todo() && !isOff(s.key) ? '<span class="note">bulbs not placed yet</span>' : '', n ? `${n} changed` : '', s.key ? costOf(s.key) : ''].filter(Boolean).join(' · '); return `<div class="row"><button type="button" class="go" data-tab="${pageOf(s)}" title="${esc(s.desc)}">${esc(s.name)}${notes ? `<small>${notes}</small>` : ''}</button>${s.key && has(s.key) ? onoff(`data-flip="${s.key}" aria-label="${esc(s.name)}"`, !isOff(s.key)) : ''}</div>`; }).join('')}`]);
+  }
+  function presetPage() {
+    const ps = state.presets; if (!ps) return '';
+    const one = (p) => {
+      const same = p.changed === 0, notes = [same ? 'in use now' : ps.used === p.id ? `in use, ${p.changed} ${p.changed === 1 ? 'setting' : 'settings'} changed since` : '', p.theirs ? 'imported' : '', p.carName ? esc(p.carName) : '', p.at ? new Date(p.at).toLocaleDateString([], { month: 'short', day: 'numeric' }) : ''].filter(Boolean).join(' · '), id = esc(p.id);
+      if (renaming === p.id) return `<div class="preset row"><input type="text" id="rename" maxlength="60" value="${esc(p.name)}" aria-label="New name">${but('renamed', 'OK')}</div>`;
+      return `<div class="preset"><div class="row"><button type="button" class="go" data-preset="${id}" aria-expanded="${preset === p.id}">${esc(p.name)}<small>${notes}</small></button><button type="button" data-use="${id}" class="${same ? 'on' : ''}" ${same ? 'disabled' : ''} title="Changes your look to this preset">Use</button></div>${preset === p.id ? `<div class="more">${ask('update ' + p.id, 'Update', 'Click again to replace', `title="Replaces what is saved in this preset with your current look" ${same ? 'disabled' : ''}`)}${but('rename', 'Rename')}${but('share', 'Share', false, 'title="Downloads this preset as a file you can send to someone"')}${ask('delete ' + p.id, 'Delete', 'Click again to delete')}${p.fits ? '' : `<p>Head- and taillights are saved per car, so yours stay as they are${p.carName ? ` (this preset was made with a ${esc(p.carName)})` : ''}.</p>`}${p.theirs ? '<p>Imported: your switches and the quality of reflections stay as they are.</p>' : ''}</div>` : ''}</div>`;
     };
-    const ok = el('button', { textContent: 'OK' });
-    ok.addEventListener('click', () => end(true));
-    field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); });
-    box.replaceChildren(el('div', { className: 'name-row' }, field, ok));
-    setTimeout(() => { field.focus(); field.select(); });
+    return lines([`<h2>Save your current look</h2><div class="row"><input type="text" id="newName" maxlength="60" placeholder="Name for your current look" aria-label="Name for your current look" value="${esc(newName)}">${but('presetSave', 'Save')}</div>${said ? `<p class="note" role="status">${esc(said)}</p>` : ''}`,
+      `<h2>Your presets</h2>${ps.list.length ? ps.list.map(one).join('') : '<p>No presets saved yet.</p>'}`,
+      `<h2>Files</h2><p>To share a preset, click its name and press Share. The other person adds the file with Import.</p>${but('import', 'Import from file…', false, 'title="Adds the presets from a file to your list. Your current look doesn\'t change."')}${but('shareAll', 'Save all to one file', false, ps.list.length ? '' : 'disabled')}`,
+      `<h2>Start over</h2><p>Puts every setting back to the standard look. Your presets stay.</p>${ask('reset', 'Reset everything', 'Click again to reset')}${ps.back ? but('presetBack', 'Go back to how it was before', false, 'title="Undoes the last Use or Reset everything"') : ''}`]);
   }
-  function renderCompare() {
-    const c = state?.compare;
-    if (!c) return;
-    const list = state.presets?.list ?? [];
-    const picked = c.with === 'preset' ? list.find((p) => p.id === c.id) : null;
-    const other = c.with === 'preset' ? 'Preset' : 'Original';
-    if (document.activeElement !== $('cmpWith')) {
-      const names = JSON.stringify(list.map((p) => [p.id, p.name]));
-      if (names !== cmpNames) { cmpNames = names; $('cmpWith').replaceChildren($('cmpWith').options[0], ...list.map((p) => el('option', { value: p.id, textContent: p.name }))); }
-      $('cmpWith').value = picked ? picked.id : '';
-    }
-    for (const b of $('cmpMode').children) { b.classList.toggle('on', Number(b.dataset.mode) === c.mode); b.setAttribute('aria-pressed', Number(b.dataset.mode) === c.mode); }
-    $('cmpMode').children[1].textContent = other;
-    $('cmpAtRow').hidden = c.mode !== 2;
-    if (document.activeElement !== $('cmpAt')) $('cmpAt').value = c.at;
-    $('cmpHint').textContent = c.mode && c.with === 'original' && c.preparing ? 'Preparing the original shaders, this takes a moment the first time\u2026'
-      : c.mode === 2 ? `Left: ${picked ? picked.name : other} \u00b7 Right: my look. Slower than normal, because every car is drawn twice.`
-        : c.mode === 1 ? (c.with === 'preset' ? `Showing "${picked?.name ?? 'the preset'}". Changes don\u2019t show until you switch back.` : 'Everything is off: this is the game without the mod.') : '';
-    if (c.failed) $('cmpHint').textContent += ` ${c.failed} original shader(s) could not be made, those parts stay modded.`;
-    $('speed').disabled = !!c.mode;
-    $('speedHint').textContent = c.mode ? 'Choose "My look" at the top first.'
-      : state.cost ? 'The numbers above are for the spot where you measured. If your game is limited to a fixed fps, everything looks free.'
-        : 'Takes about 50 seconds. Park somewhere busy and keep the camera still.';
-  }
-  let patchText = '';
-  function renderPatches() {
-    const text = JSON.stringify(state?.patches ?? []);
-    if (!state?.patches || text === patchText) return;       // nothing new: leave the boxes alone, one may be being clicked
-    patchText = text;
-    $('patches').replaceChildren(...state.patches.map((p) => {
-      const cb = el('input', { type: 'checkbox', checked: p.on });
-      cb.addEventListener('change', () => { send({ type: 'toggle', id: p.id }); done(); });
-      return el('label', { className: 'patch' }, cb, el('span', {}, p.id + ' ', el('small', { textContent: p.desc })));
-    }));
+  const tell = (k, t, title = '', off = false) => `<button type="button" data-send="${k}" title="${title}" ${off ? 'disabled' : ''}>${says[k] ? esc(says[k]) : t}</button>`;
+  const PAGES = {
+    main: mainPage, presets: presetPage, bulbs: bulbPage,
+    reports: () => lines([`<h2>Something looks wrong?</h2><p>Keep your car on screen and the camera still while the report is saved. The light log is for flicker: click it right after you see one.</p>${tell('report', 'Save report', 'Downloads u2fx-report.json with a copy of the reflections')}${tell('lightlog', 'Save light log (last 30 s)', 'Downloads u2fx-lightlog.json')}`,
+      `<h2>Your settings</h2><p>A file with all your current settings and the lights saved for each car.</p>${tell('export', 'Export my settings', 'Downloads u2fx-settings.json')}`]),
+    speed: () => { const off = !!state.compare?.mode; return `<h2>Find out what slows your game down</h2><p>${off ? 'Choose "My look" on the Main page first.' : 'Switches everything you have on off for a moment, one at a time. Takes about 50 seconds. Park somewhere busy and keep the camera still.'}</p>${tell('speed', 'Start the speed test', '', off)}${state.cost ? `<p>For the spot where you measured. If your game is limited to a fixed fps, everything looks free.</p>${SECTIONS.filter((s) => s.key && costOf(s.key)).map((s) => `<div class="row"><span>${esc(s.name)} <small>${costOf(s.key)}</small></span>${onoff(`data-flip="${s.key}"`, !isOff(s.key))}</div>`).join('')}` : ''}`; },
+    debug: () => { const all = DEBUG[3], now = all.find(([v]) => v === val('debug'))?.[1] ?? `View ${val('debug')}`; return `<h2>View</h2><p>Shows one part of the effects by itself, to see what it does.</p><button type="button" class="drop${dd === 'debug' ? ' open' : ''}" data-dd="debug">${esc(now)}</button>${dd === 'debug' ? `<div class="rowlist">${all.map(([v, t]) => `<button type="button" data-set="debug" data-value="${v}" class="${v === val('debug') ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>` : ''}${val('debug') ? '<button type="button" data-set="debug" data-value="0">Off</button>' : ''}`; },
+    patches: () => `<h2>Shader patches</h2><p>Changes here show after a reload.</p>${but('reload', 'Reload page')}${(state.patches ?? []).map((p) => `<div class="row"><span>${esc(p.id)}<br><small>${esc(p.desc ?? '')}</small></span>${onoff(`data-patch="${esc(p.id)}"`, p.on)}</div>`).join('')}`,
+    fresh: () => `<h2>New settings</h2><p>The script has these and this window doesn't know them yet, so names and ranges are rough. You can type any number.</p>${cols(freshKeys().map(guess))}`,
+  };
+  const signature = () => { if (!state) return dead + silent; const { at, pictures, smoke, cube, ...rest } = state; return JSON.stringify([rest, trouble(), says, said]); };
+  function paint() {
+    if (!open) return; place(); const group = groupOf(box.tab), subs = subsOf(group); if (!subs.some(([k]) => k === box.tab)) box.tab = subs[0][0]; lastIn[group] = box.tab;
+    const top = pbody.scrollTop, t = trouble(), c = state?.compare, listTop = pbody.querySelector('.rowlist')?.scrollTop, s = sectionOf(box.tab), usable = state?.ssr && state.presets && state.switches;
+    $('ptabs').innerHTML = Object.entries(GROUPS).map(([g, [name]]) => `<button type="button" data-group="${g}" class="${g === group ? 'on' : ''}">${name}</button>`).join('');
+    $('psub').hidden = subs.length < 2; $('psub').innerHTML = subs.length < 2 ? '' : subs.map(([k, name]) => `<button type="button" data-tab="${k}" class="${k === box.tab ? 'on' : ''}">${name}</button>`).join('');
+    $('pfoot').innerHTML = `${but('undo', 'Undo', false, hist.length && usable ? '' : 'disabled')}${usable && c ? but('peek', c.mode === 1 ? 'Back to my look' : c.with === 'preset' ? 'Show preset' : 'Show original', c.mode === 1) : ''}${but('wash', 'Wash car', false, usable ? '' : 'disabled')}`;
+    pbody.innerHTML = (t ? `<p class="bad">${esc(t)}</p>` : '') + (state?.testing ? '<p class="note">Speed test running. Settings can be changed again when it is done.</p>' : '') + (!usable ? (t ? '' : '<p>Looking for the U2FX script…</p>') : s ? featurePage(s) : PAGES[box.tab]());
+    if (state?.testing) for (const el of panel.querySelectorAll('#pbody input, #pbody button:not([data-tab]):not([data-send]), #pfoot button')) el.disabled = true;
+    painted = signature(); pbody.scrollTop = top; const list = pbody.querySelector('.rowlist'); if (list && listTop) list.scrollTop = listTop;
   }
 
-  $('cmpAtRow').hidden = true;
-
-  const on = (id, act) => $(id).addEventListener('click', () => { flushNow(); act(); $(id).blur(); done(); });
-  $('cmpWith').addEventListener('change', () => { const id = $('cmpWith').value; send(id ? { type: 'compare', with: 'preset', id } : { type: 'compare', with: 'original' }); $('cmpWith').blur(); done(); });
-  for (const b of $('cmpMode').children) b.addEventListener('click', () => { send({ type: 'compare', mode: Number(b.dataset.mode) }); b.blur(); done(); });
-  $('cmpAt').addEventListener('input', () => send({ type: 'compare', at: Number($('cmpAt').value) }));
-  $('cmpAt').addEventListener('change', () => { $('cmpAt').blur(); done(); });
-  const saveNew = () => { flushNow(); send({ type: 'presetSave', name: $('newName').value }); $('newName').value = ''; $('newName').blur(); done(); };
-  $('presetSave').addEventListener('click', saveNew);
-  $('newName').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') saveNew(); });
-  on('presetBack', () => send({ type: 'presetBack' }));
-  on('presetAll', () => send({ type: 'presetShare' }));
-  on('presetImport', () => $('presetFile').click());
-  $('presetFile').addEventListener('change', async () => {
-    const file = $('presetFile').files[0];
-    if (!file) return;
-    if (file.size > 3e6) say('That file is too big for a preset.');
-    else try { send({ type: 'presetImport', text: await file.text() }); } catch (e) { say('That file can\u2019t be read.'); }
-    $('presetFile').value = '';       // so the same file can be picked again
+  function showValue(k, from) { // the row that belongs to a setting, without rebuilding the page under the mouse
+    const row = pbody.querySelector(`[data-row="${k}"]`); if (!row) return; const r = row.querySelector('[data-key]'), n = row.querySelector('[data-num]');
+    if (from !== r) r.value = val(k); if (from !== n) n.value = num(val(k), +n.dataset.step); row.classList.toggle('changed', isChanged(k));
+  }
+  panel.addEventListener('input', (e) => { const t = e.target; if (t.id === 'newName') { newName = t.value; return; } if (t.id === 'split') { send('compare', { at: Number(t.value) }); if (state?.compare) state.compare.at = Number(t.value); return; } if (t.dataset.key) { change(t.dataset.key, Number(t.value)); showValue(t.dataset.key, t); } });
+  panel.addEventListener('change', (e) => {
+    const t = e.target, k = t.dataset.num; if (t.id === 'file') return void importFile(t); if (t.type === 'text') return; if (k) { const v = Number(t.value); if (t.value.trim() !== '' && Number.isFinite(v)) one(k, v); showValue(k); }        // typed values may go past the slider's ends
+    stepKey = ''; if (t.matches('[type=range]')) t.blur(); letGo(); soon();
   });
-  for (const id of ['export', 'speed', 'report', 'lightlog']) on(id, () => send({ type: id }));
-  confirmClick($('reset'), () => { flushNow(); send({ type: 'reset' }); });
-  $('reload').addEventListener('click', () => send({ type: 'reload' }));
+  async function importFile(t) { const file = t.files[0]; if (!file) return; if (file.size > 3e6) say('That file is too big for a preset.'); else try { send('presetImport', { text: await file.text() }); } catch { say('That file can’t be read.'); } t.value = ''; }       // emptied, so the same file can be picked again
+  const saveNew = () => { flush(); send('presetSave', { name: newName }); newName = ''; if ($('newName')) $('newName').value = ''; }, renamed = (keep) => { const v = $('rename')?.value.trim(), id = renaming; renaming = ''; if (keep && v) send('presetRename', { id, name: v }); };
+  panel.addEventListener('keydown', (e) => { const t = e.target, ok = e.key === 'Enter', no = e.key === 'Escape'; if (!t.matches('input[type=text], input[type=number]')) return; e.stopPropagation(); if (!ok && !no) return;
+    if (t.dataset.num) { if (no) showValue(t.dataset.num); t.blur(); } else if (t.id === 'newName') { if (ok) saveNew(); t.blur(); } else if (t.id === 'rename') { renamed(ok); t.blur(); } letGo(); paint(); });
+  panel.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset, a = d.do; if (d.ask !== sure) sure = '';
+    if (d.group || d.tab || a === 'bulbs') { const subs = d.group ? subsOf(d.group).map(([k]) => k) : [], to = d.tab || (a === 'bulbs' ? 'bulbs' : subs.includes(lastIn[d.group]) ? lastIn[d.group] : subs[0]); if (to !== box.tab) { if (box.tab === 'bulbs') ringsOff(); box.tab = to; dd = ''; renaming = ''; pbody.scrollTop = 0; keepBox(); } }
+    else if (a === 'small') { box.small = !box.small; place(); keepBox(); seen(); letGo(); return; }
+    else if (a === 'close') { if (!openKey() && W?.hotkeys) { tip('Choose a key for U2FX in Mods > Widgets first, or switch the widget off there'); return; } show(false); tip(`${openKey() || 'Alt+U'} opens U2FX again`); return; }
+    else if (d.ask) { if (sure !== d.ask) { sure = d.ask; clearTimeout(sureT); sureT = setTimeout(() => { sure = ''; soon(); }, 4000); } else { sure = ''; const [what, ...id] = d.ask.split(' '); if (what === 'reset') wholeLook('reset'); else if (what === 'update') { flush(); send('presetSave', { id: id.join(' ') }); } else send('presetDelete', { id: id.join(' ') }); } }
+    else if (a === 'undo') undo(); else if (d.flip) flip(d.flip); else if (a === 'standard') many(Object.fromEntries(keysOf(sectionOf(box.tab)).map((k) => [k, state.defaults[k]])));
+    else if (d.set) { one(d.set, Number(d.value)); if (d.set === 'debug') dd = ''; } else if (d.back) one(d.back, state.defaults[d.back]); else if (d.dd) dd = dd === d.dd ? '' : d.dd;
+    else if (d.bulb) bulb = Number(d.bulb); else if (a === 'rings') set('debug', val('debug') === 12 ? 0 : 12); else if (a === 'fits') { set('bulbCount', val('bulbCount')); flush(); send('hello'); }
+    else if (d.mode) send('compare', { mode: Number(d.mode) }); else if (d.with !== undefined) { dd = ''; send('compare', d.with ? { with: 'preset', id: d.with } : { with: 'original' }); } else if (a === 'peek') send('compare', { mode: state.compare.mode === 1 ? 0 : 1 });
+    else if (d.preset) preset = preset === d.preset ? null : d.preset; else if (d.use) { flush(); wholeLook('presetLoad', { id: d.use }); } else if (a === 'presetSave') saveNew(); else if (a === 'presetBack') { flush(); const i = hist.lastIndexOf(BACK); if (i >= 0) hist.splice(i); send(a); }
+    else if (a === 'rename') { renaming = preset; paint(); setTimeout(() => { $('rename')?.focus(); $('rename')?.select(); }); return; } else if (a === 'renamed') renamed(true); else if (a === 'share') send('presetShare', { id: preset }); else if (a === 'shareAll') send('presetShare'); else if (a === 'import') $('file').click();
+    else if (d.patch) send('toggle', { id: d.patch }); else if (d.send) { flush(); send(d.send); } else if (a === 'wash' || a === 'reload') send(a);
+    letGo(); paint();
+  });
+  W?.on?.('hotkey', (id) => { if (id === 'toggle') show(!open); }); W?.on?.('hotkeys', () => { if (!openKey()) show(true); });      // without a key nothing else would open it
+  W?.on?.('action', (id) => { if (id === 'open') { box.small = false; show(true); } });
+  status(); if (openKey()) { panel.hidden = true; tip(`U2FX: ${openKey()} opens the settings`); } else show(true); seen();
 })();
 </script>
 </body>
